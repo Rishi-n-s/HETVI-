@@ -1,7 +1,7 @@
 // BAKUDI NI STORY — Service Worker
 // Cache-first strategy for offline support
 
-const CACHE_NAME = 'bakudi-v18';
+const CACHE_NAME = 'bakudi-v19';
 
 // Core assets to pre-cache on install
 const PRECACHE_ASSETS = [
