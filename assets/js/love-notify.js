@@ -150,45 +150,326 @@ export async function subscribeThisDeviceToPush(askPermission = false) {
   return { supported: true, granted: true, subscription: subJson };
 }
 
+function ensureNotifyStyles() {
+  if (document.getElementById('bakudi-love-notify-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'bakudi-love-notify-styles';
+  style.textContent = `
+    #bakudi-send-alert-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 10040;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: radial-gradient(circle at 50% 25%, rgba(209, 36, 80, 0.16), rgba(10, 5, 10, 0.82) 70%);
+      backdrop-filter: blur(22px) saturate(140%);
+      -webkit-backdrop-filter: blur(22px) saturate(140%);
+      font-family: 'Quicksand', 'Inter', sans-serif;
+      opacity: 0;
+      transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #bakudi-send-alert-modal.is-open {
+      opacity: 1;
+    }
+    .ln-card {
+      position: relative;
+      width: 100%;
+      max-width: 450px;
+      max-height: 92vh;
+      overflow-y: auto;
+      border-radius: 28px;
+      padding: 24px 22px 20px;
+      color: #fdf6f8;
+      background: linear-gradient(165deg, rgba(34, 18, 28, 0.94) 0%, rgba(19, 10, 17, 0.96) 100%);
+      border: 1px solid rgba(255, 183, 197, 0.22);
+      box-shadow:
+        0 32px 72px rgba(0, 0, 0, 0.65),
+        0 0 60px rgba(209, 36, 80, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      transform: translateY(16px) scale(0.97);
+      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #bakudi-send-alert-modal.is-open .ln-card {
+      transform: translateY(0) scale(1);
+    }
+    .ln-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .ln-header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .ln-icon-badge {
+      width: 44px;
+      height: 44px;
+      border-radius: 15px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #d12450 0%, #ff758c 100%);
+      color: #fff;
+      box-shadow: 0 10px 24px rgba(209, 36, 80, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+    .ln-title {
+      margin: 0;
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #fff;
+      line-height: 1.2;
+    }
+    .ln-subtitle {
+      margin: 2px 0 0;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: rgba(255, 198, 211, 0.78);
+    }
+    #ln-close-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: rgba(255, 255, 255, 0.8);
+      cursor: pointer;
+      transition: background 0.2s ease, transform 0.2s ease, color 0.2s ease;
+    }
+    #ln-close-btn:hover {
+      background: rgba(255, 117, 140, 0.2);
+      color: #fff;
+      transform: scale(1.06);
+    }
+    #ln-partner-ready {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0 0 16px;
+      padding: 9px 13px;
+      border-radius: 14px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #ffd9a0;
+      transition: background 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+    }
+    #ln-partner-ready::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      background: currentColor;
+      box-shadow: 0 0 10px currentColor;
+    }
+    #ln-partner-ready.is-ready {
+      background: rgba(52, 211, 153, 0.1);
+      border-color: rgba(52, 211, 153, 0.28);
+      color: #86efac;
+    }
+    .ln-field-label {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: rgba(255, 198, 211, 0.72);
+      margin: 0 0 6px 2px;
+    }
+    .ln-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 11px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      color: #fff;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 500;
+      line-height: 1.45;
+      margin-bottom: 12px;
+      outline: none;
+      transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .ln-input:focus {
+      background: rgba(255, 255, 255, 0.085);
+      border-color: rgba(255, 117, 140, 0.65);
+      box-shadow: 0 0 0 3px rgba(209, 36, 80, 0.18);
+    }
+    .ln-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin: 2px 0 16px;
+    }
+    .ln-preset {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255, 183, 197, 0.09);
+      border: 1px solid rgba(255, 183, 197, 0.22);
+      color: #ffdbe3;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .ln-preset:hover {
+      background: rgba(255, 117, 140, 0.2);
+      border-color: rgba(255, 117, 140, 0.5);
+      transform: translateY(-1px);
+    }
+    .ln-preset.is-active {
+      background: linear-gradient(135deg, rgba(209, 36, 80, 0.85), rgba(255, 117, 140, 0.85));
+      border-color: rgba(255, 255, 255, 0.38);
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(209, 36, 80, 0.32);
+    }
+    #ln-send-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 18px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #d12450 0%, #ff6b8b 100%);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #fff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      box-shadow: 0 12px 28px rgba(209, 36, 80, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, opacity 0.2s ease;
+    }
+    #ln-send-btn:hover:not(:disabled) {
+      transform: translateY(-1.5px);
+      box-shadow: 0 16px 34px rgba(209, 36, 80, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+    #ln-send-btn:active:not(:disabled) {
+      transform: translateY(1px) scale(0.985);
+    }
+    #ln-status {
+      margin: 10px 0 0;
+      min-height: 18px;
+      padding: 0 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #ffc2cf;
+      text-align: center;
+      line-height: 1.4;
+    }
+    .ln-tools {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .ln-tool-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 8px 8px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: rgba(255, 232, 238, 0.9);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.18s ease;
+    }
+    .ln-tool-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 183, 197, 0.35);
+      transform: translateY(-1px);
+    }
+    .ln-tool-btn.is-test {
+      background: rgba(52, 211, 153, 0.11);
+      border-color: rgba(52, 211, 153, 0.28);
+      color: #a7f3d0;
+    }
+    .ln-tool-btn.is-test:hover {
+      background: rgba(52, 211, 153, 0.2);
+    }
+    @media (max-width: 440px) {
+      .ln-card { padding: 20px 16px 16px; border-radius: 24px; }
+      .ln-tools { grid-template-columns: 1fr 1fr; }
+      #ln-copy-sub-btn { grid-column: span 2; }
+    }
+    #bakudi-live-notify-toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translate(-50%, -140%);
+      z-index: 10050;
+      width: min(92vw, 410px);
+      background: linear-gradient(155deg, rgba(34, 17, 28, 0.94), rgba(18, 9, 16, 0.96));
+      backdrop-filter: blur(22px) saturate(140%);
+      -webkit-backdrop-filter: blur(22px) saturate(140%);
+      border: 1px solid rgba(255, 183, 197, 0.32);
+      border-radius: 22px;
+      padding: 13px 14px;
+      color: #fdf6f8;
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.5), 0 0 36px rgba(209, 36, 80, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      font-family: 'Quicksand', 'Inter', sans-serif;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+      opacity: 0;
+      cursor: pointer;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
 function showFloatingLoveBanner({ title, body, url = 'index.html', senderName = 'Rishi' }) {
+  ensureNotifyStyles();
   let banner = document.getElementById('bakudi-live-notify-toast');
   if (!banner) {
     banner = document.createElement('div');
     banner.id = 'bakudi-live-notify-toast';
-    banner.style.cssText = [
-      'position:fixed',
-      'top:16px',
-      'left:50%',
-      'transform:translate(-50%, -140%)',
-      'z-index:10050',
-      'width:min(92vw, 400px)',
-      'background:rgba(20, 10, 18, 0.92)',
-      'backdrop-filter:blur(18px)',
-      '-webkit-backdrop-filter:blur(18px)',
-      'border:1px solid rgba(255, 117, 140, 0.45)',
-      'border-radius:20px',
-      'padding:14px 16px',
-      'color:#f8f0f2',
-      'box-shadow:0 18px 45px rgba(209, 36, 80, 0.35)',
-      'font-family:Quicksand, sans-serif',
-      'display:flex',
-      'align-items:center',
-      'gap:12px',
-      'transition:transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease',
-      'opacity:0',
-      'cursor:pointer'
-    ].join(';');
     document.body.appendChild(banner);
   }
 
   banner.innerHTML = `
-    <div style="width:40px;height:40px;border-radius:999px;background:linear-gradient(135deg,#d12450,#ff758c);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:18px;">💌</div>
-    <div style="flex:1;min-width:0;">
-      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#ffb7c5;">${escapeHtml(senderName)} · Just now</div>
-      <div style="font-size:14px;font-weight:700;color:#ffffff;margin-top:1px;">${escapeHtml(title)}</div>
-      <div style="font-size:12px;color:rgba(255,255,255,0.8);margin-top:2px;line-height:1.35;">${escapeHtml(body)}</div>
+    <div style="width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#d12450,#ff758c);display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 8px 18px rgba(209,36,80,0.35);">
+      <span class="material-symbols-outlined" style="font-size:20px;color:#fff;font-variation-settings:'FILL' 1;">favorite</span>
     </div>
-    <button type="button" id="bakudi-toast-close" aria-label="Close alert" style="width:28px;height:28px;border-radius:999px;background:rgba(255,255,255,0.12);border:none;color:#fff;cursor:pointer;font-size:15px;flex-shrink:0;">×</button>
+    <div style="flex:1;min-width:0;">
+      <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.09em;color:#ffb7c5;">${escapeHtml(senderName)} · Just now</div>
+      <div style="font-family:'Playfair Display',Georgia,serif;font-size:15px;font-weight:700;color:#ffffff;margin-top:1px;line-height:1.25;">${escapeHtml(title)}</div>
+      <div style="font-size:12.5px;color:rgba(255,255,255,0.82);margin-top:2px;line-height:1.35;">${escapeHtml(body)}</div>
+    </div>
+    <button type="button" id="bakudi-toast-close" aria-label="Close alert" style="width:28px;height:28px;border-radius:999px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.12);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+      <span class="material-symbols-outlined" style="font-size:16px;pointer-events:none;">close</span>
+    </button>
   `;
 
   banner.onclick = (e) => {
@@ -237,11 +518,11 @@ function updatePartnerBadgeUI() {
   const el = document.getElementById('ln-partner-ready');
   if (!el) return;
   if (partnerPushSub) {
-    el.textContent = 'Partner phone is subscribed for lock-screen push 🟢';
-    el.style.color = '#86efac';
+    el.textContent = 'Her phone is subscribed for lock-screen alerts';
+    el.classList.add('is-ready');
   } else {
-    el.textContent = 'Waiting for partner to open site & tap Allow Alerts once 🟡';
-    el.style.color = '#ffd096';
+    el.textContent = 'Waiting for partner to tap Allow Alerts on her phone';
+    el.classList.remove('is-ready');
   }
 }
 
@@ -357,60 +638,71 @@ export async function sendLovePhoneNotification({
 
 function ensureModalBuilt() {
   if (document.getElementById('bakudi-send-alert-modal')) return;
+  ensureNotifyStyles();
 
   const modal = document.createElement('div');
   modal.id = 'bakudi-send-alert-modal';
-  modal.style.cssText = [
-    'position:fixed',
-    'inset:0',
-    'z-index:10040',
-    'background:rgba(12, 6, 14, 0.72)',
-    'backdrop-filter:blur(16px)',
-    '-webkit-backdrop-filter:blur(16px)',
-    'display:none',
-    'align-items:center',
-    'justify-content:center',
-    'padding:16px',
-    'font-family:Quicksand, sans-serif'
-  ].join(';');
 
   modal.innerHTML = `
-    <div style="width:100%;max-width:440px;background:rgba(28,16,28,0.96);border:1px solid rgba(255,117,140,0.35);border-radius:24px;padding:22px;color:#f8eef2;box-shadow:0 24px 64px rgba(0,0,0,0.55);max-height:92vh;overflow-y:auto;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <div style="width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#d12450,#ff758c);display:flex;align-items:center;justify-content:center;font-size:18px;">🔔</div>
+    <div class="ln-card" role="dialog" aria-modal="true" aria-labelledby="ln-modal-title">
+      <div class="ln-header">
+        <div class="ln-header-left">
+          <div class="ln-icon-badge">
+            <span class="material-symbols-outlined" style="font-size:22px;font-variation-settings:'FILL' 1;">notifications_active</span>
+          </div>
           <div>
-            <h3 style="margin:0;font-size:16px;font-weight:700;color:#fff;">Send Notification to Her Phone</h3>
-            <p style="margin:0;font-size:11px;color:#ffb7c5;">Free Native Web Push + Live App · Zero 3rd-party apps</p>
+            <h3 id="ln-modal-title" class="ln-title">Send a Love Alert</h3>
+            <p class="ln-subtitle">Instant Web Push & live story ping</p>
           </div>
         </div>
-        <button id="ln-close-btn" type="button" aria-label="Close" style="width:32px;height:32px;border-radius:999px;background:rgba(255,255,255,0.1);border:none;color:#fff;cursor:pointer;font-size:18px;">×</button>
+        <button id="ln-close-btn" type="button" aria-label="Close">
+          <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+        </button>
       </div>
 
-      <p id="ln-partner-ready" style="margin:0 0 12px;font-size:11.5px;font-weight:700;color:#ffd096;background:rgba(255,255,255,0.06);padding:8px 10px;border-radius:10px;">Checking partner push status...</p>
+      <p id="ln-partner-ready">Checking partner push status...</p>
 
-      <label style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:rgba(255,255,255,0.7);margin-bottom:4px;">Title</label>
-      <input id="ln-title-input" type="text" value="From Rishi ❤️" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:13px;font-weight:600;margin-bottom:10px;outline:none;" />
+      <label class="ln-field-label" for="ln-title-input">Notification Title</label>
+      <input id="ln-title-input" class="ln-input" type="text" value="From Rishi ❤️" />
 
-      <label style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:rgba(255,255,255,0.7);margin-bottom:4px;">Message</label>
-      <textarea id="ln-body-input" rows="3" placeholder="Write any message for her phone notification..." style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:13px;resize:vertical;margin-bottom:10px;outline:none;">Thinking of you right now, Bakudi! ❤️ Open our story when you see this ✨</textarea>
+      <label class="ln-field-label" for="ln-body-input">Your Message</label>
+      <textarea id="ln-body-input" class="ln-input" rows="3" placeholder="Write any message for her phone notification..." style="resize:vertical;">Thinking of you right now, Bakudi! ❤️ Open our story when you see this ✨</textarea>
 
-      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
-        <button type="button" class="ln-preset" data-msg="Just wanted to remind you that I love you so much! ❤️" style="padding:5px 10px;border-radius:999px;background:rgba(255,117,140,0.16);border:1px solid rgba(255,117,140,0.3);color:#ffd6df;font-size:11px;font-weight:600;cursor:pointer;">I love you ❤️</button>
-        <button type="button" class="ln-preset" data-msg="Come drive with me in our 3D Car Museum! 🚗💕" data-url="museum.html" style="padding:5px 10px;border-radius:999px;background:rgba(255,184,112,0.16);border:1px solid rgba(255,184,112,0.3);color:#ffe2be;font-size:11px;font-weight:600;cursor:pointer;">3D Car Invite 🚗</button>
-        <button type="button" class="ln-preset" data-msg="Open our Anniversary surprises & love letter, my fiancé! 💍✨" data-url="anniversary.html" style="padding:5px 10px;border-radius:999px;background:rgba(255,117,140,0.16);border:1px solid rgba(255,117,140,0.3);color:#ffd6df;font-size:11px;font-weight:600;cursor:pointer;">Surprise 💍</button>
+      <div class="ln-presets">
+        <button type="button" class="ln-preset" data-msg="Just wanted to remind you that I love you so much! ❤️" data-url="index.html">
+          <span class="material-symbols-outlined" style="font-size:14px;font-variation-settings:'FILL' 1;">favorite</span>
+          I Love You
+        </button>
+        <button type="button" class="ln-preset" data-msg="Come drive with me in our 3D Car Museum! 🚗💕" data-url="museum.html">
+          <span class="material-symbols-outlined" style="font-size:14px;font-variation-settings:'FILL' 1;">directions_car</span>
+          3D Museum
+        </button>
+        <button type="button" class="ln-preset" data-msg="Open our Anniversary surprises & love letter, my fiancé! 💍✨" data-url="anniversary.html">
+          <span class="material-symbols-outlined" style="font-size:14px;font-variation-settings:'FILL' 1;">celebration</span>
+          Surprise
+        </button>
       </div>
 
-      <button id="ln-send-btn" type="button" style="width:100%;padding:12px 16px;border-radius:14px;background:linear-gradient(135deg,#d12450,#ff6d1f);border:none;color:#fff;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(209,36,80,0.35);">
-        Send Notification to Her Phone Now 🔔
+      <button id="ln-send-btn" type="button">
+        <span class="material-symbols-outlined" style="font-size:18px;font-variation-settings:'FILL' 1;">send</span>
+        <span>Send Notification Now</span>
       </button>
 
-      <p id="ln-status" style="margin:10px 0 0;font-size:12px;font-weight:600;color:#ffb7c5;min-height:18px;text-align:center;"></p>
+      <p id="ln-status"></p>
 
-      <div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <button id="ln-enable-browser-btn" type="button" style="padding:7px 12px;border-radius:10px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.18);color:#ffd6df;font-size:11px;font-weight:700;cursor:pointer;">Allow Alerts on This Phone</button>
-        <button id="ln-test-self-btn" type="button" style="padding:7px 12px;border-radius:10px;background:rgba(134,239,172,0.16);border:1px solid rgba(134,239,172,0.35);color:#bbf7d0;font-size:11px;font-weight:700;cursor:pointer;">Test This Phone 🔔</button>
-        <button id="ln-copy-sub-btn" type="button" style="padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:rgba(255,255,255,0.75);font-size:11px;font-weight:600;cursor:pointer;">Copy Partner Sub JSON</button>
+      <div class="ln-tools">
+        <button id="ln-enable-browser-btn" class="ln-tool-btn" type="button">
+          <span class="material-symbols-outlined" style="font-size:15px;">notifications</span>
+          <span>Allow Alerts</span>
+        </button>
+        <button id="ln-test-self-btn" class="ln-tool-btn is-test" type="button">
+          <span class="material-symbols-outlined" style="font-size:15px;">smartphone</span>
+          <span>Test My Phone</span>
+        </button>
+        <button id="ln-copy-sub-btn" class="ln-tool-btn" type="button">
+          <span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>
+          <span>Copy Sub JSON</span>
+        </button>
       </div>
     </div>
   `;
@@ -419,12 +711,20 @@ function ensureModalBuilt() {
   updatePartnerBadgeUI();
 
   let chosenUrl = 'index.html';
-  const close = () => { modal.style.display = 'none'; };
+  const close = () => {
+    modal.classList.remove('is-open');
+    setTimeout(() => {
+      if (!modal.classList.contains('is-open')) modal.style.display = 'none';
+    }, 260);
+  };
   modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
   document.getElementById('ln-close-btn').addEventListener('click', close);
 
-  modal.querySelectorAll('.ln-preset').forEach((btn) => {
+  const presets = modal.querySelectorAll('.ln-preset');
+  presets.forEach((btn) => {
     btn.addEventListener('click', () => {
+      presets.forEach((b) => b.classList.remove('is-active'));
+      btn.classList.add('is-active');
       document.getElementById('ln-body-input').value = btn.dataset.msg;
       chosenUrl = btn.dataset.url || 'index.html';
     });
@@ -529,6 +829,7 @@ export function openLoveNotifierModal(preset = {}) {
   document.getElementById('ln-status').textContent = '';
   updatePartnerBadgeUI();
   modal.style.display = 'flex';
+  requestAnimationFrame(() => modal.classList.add('is-open'));
 }
 
 window.openLoveNotifierModal = openLoveNotifierModal;
