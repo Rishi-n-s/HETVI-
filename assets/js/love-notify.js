@@ -10,6 +10,14 @@ const BC_NOTIFY_CHANNEL = 'bakudi-love-notify';
 const TAB_ID = `tab-${Math.random().toString(36).slice(2, 9)}`;
 const PAGE_BOOT_TS = Date.now();
 
+function getPushRelayEndpoint() {
+  const host = window.location.hostname;
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
+    return 'https://mari-bakudi.vercel.app/api/send-push';
+  }
+  return '/api/send-push';
+}
+
 let currentUser = null;
 let unsubNotif = null;
 let unsubPartnerSub = null;
@@ -318,7 +326,7 @@ export async function sendLovePhoneNotification({
 
     if (partnerPushSub) {
       try {
-        const res = await fetch('/api/send-push', {
+        const res = await fetch(getPushRelayEndpoint(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -335,7 +343,7 @@ export async function sendLovePhoneNotification({
           webPushDetail = data.error || `HTTP ${res.status}`;
         }
       } catch (err) {
-        webPushDetail = 'Relay /api/send-push unavailable (not hosted on Vercel yet).';
+        webPushDetail = 'Relay /api/send-push unavailable.';
       }
     }
   }
@@ -449,7 +457,7 @@ function ensureModalBuilt() {
         status.textContent = subRes.reason || 'Triggered local browser alert (no PushManager on this browser).';
         return;
       }
-      const res = await fetch('/api/send-push', {
+      const res = await fetch(getPushRelayEndpoint(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
