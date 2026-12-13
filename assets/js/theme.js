@@ -103,7 +103,7 @@
     }
   };
 
-  // Handle Paper Texture and Background Music
+  // Handle Paper Texture
   document.addEventListener('DOMContentLoaded', () => {
     // Texture
     if (localStorage.getItem('paperTexture') === 'false') {
@@ -111,89 +111,6 @@
       style.innerHTML = '.paper-texture { background-image: none !important; }';
       document.head.appendChild(style);
     }
-
-    // Background Music
-    const bgAudio = document.createElement('audio');
-    bgAudio.id = 'global-bg-audio';
-    bgAudio.src = 'assets/music/Bairan - Banjaare.mp3';
-    bgAudio.loop = true;
-    bgAudio.volume = 1.0;
-    document.body.appendChild(bgAudio);
-
-    // Restore timestamp from session
-    const savedTime = sessionStorage.getItem('bgMusicTime');
-    if (savedTime) {
-      bgAudio.currentTime = parseFloat(savedTime);
-    }
-
-    // Sync timestamp to session
-    setInterval(() => {
-      if (!bgAudio.paused) {
-        sessionStorage.setItem('bgMusicTime', bgAudio.currentTime);
-      }
-    }, 500);
-
-    const startAudio = () => {
-      if (window.isLocalMusicPlaying) return;
-      if (sessionStorage.getItem('musicUserPaused') === 'true') return;
-
-      const currentPath = window.location.pathname.split('/').pop() || 'index.html';
-      const hasStartedBefore = sessionStorage.getItem('musicStarted') === 'true';
-
-      // Only start if we are on index.html, OR if it has already been started in a previous page
-      if (currentPath === 'index.html' || hasStartedBefore || currentPath === '') {
-        bgAudio.play().then(() => {
-          sessionStorage.setItem('musicStarted', 'true');
-        }).catch(() => { });
-      }
-    };
-
-    // Aggressively attempt autoplay
-    startAudio();
-
-    // Play on ANY user interaction, ALWAYS (if not paused by user)
-    document.addEventListener('click', startAudio);
-    document.addEventListener('keydown', startAudio);
-    document.addEventListener('touchstart', startAudio);
-    document.addEventListener('scroll', startAudio, { once: true });
-
-    // Music Control Button
-    let musicBtn = document.getElementById('global-music-btn');
-    if (!musicBtn) {
-      musicBtn = document.createElement('button');
-      musicBtn.id = 'global-music-btn';
-      musicBtn.setAttribute('type', 'button');
-      musicBtn.setAttribute('title', 'Toggle Music');
-      musicBtn.setAttribute('aria-label', 'Toggle background music');
-      musicBtn.innerHTML = '🎵';
-      document.body.appendChild(musicBtn);
-    }
-
-    const updateMusicIcon = () => {
-      if (bgAudio.paused) {
-        musicBtn.innerHTML = '🔇';
-        musicBtn.classList.add('is-muted');
-      } else {
-        musicBtn.innerHTML = '🎵';
-        musicBtn.classList.remove('is-muted');
-      }
-    };
-
-    bgAudio.addEventListener('play', updateMusicIcon);
-    bgAudio.addEventListener('pause', updateMusicIcon);
-    // initial set
-    setTimeout(updateMusicIcon, 100);
-
-    musicBtn.addEventListener('click', (e) => {
-      e.stopPropagation(); // prevent document click from triggering autoplay
-      if (bgAudio.paused) {
-        sessionStorage.setItem('musicUserPaused', 'false');
-        startAudio();
-      } else {
-        sessionStorage.setItem('musicUserPaused', 'true');
-        bgAudio.pause();
-      }
-    });
   });
 
   // Global Animation Engine
