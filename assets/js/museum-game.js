@@ -14,6 +14,41 @@ class MuseumCarAudio {
     this.engineGain = null;
   }
 
+  playBumperHit(intensity = 1) {
+    this.ensure();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(190 + intensity * 70, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.16);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(Math.min(0.18, 0.11 * intensity), now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
+
+  playCountdownBeep(isGo = false) {
+    this.ensure();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (isGo ? 0.38 : 0.18));
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + (isGo ? 0.4 : 0.2));
+  }
+
   ensure() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -314,6 +349,8 @@ export class CarMuseumGame {
       wheels: [],
       pos: new THREE.Vector3(0, 0, 11),
       vy: 0,
+      knockVx: 0,
+      knockVz: 0,
       onGround: true,
       heading: -Math.PI / 2,
       speed: 0,
@@ -341,7 +378,15 @@ export class CarMuseumGame {
       boosting: false,
       braking: false,
       paint: 'rose',
-      connected: false
+      connected: false,
+      peerId: null,
+      raceMode: 'museum',
+      raceId: null,
+      raceLap: 1,
+      raceProg: 0,
+      raceFinishedAt: 0,
+      bumperScore: 0,
+      bumperHits: 0
     };
     this.remoteMarkerDiamond = null;
     this.remoteMarkerRing = null;
@@ -355,7 +400,52 @@ export class CarMuseumGame {
       memory: { label: 'Memory Hall', x: 18, z: 0, heading: 0 },
       poetry: { label: 'Poetry Vault', x: -18, z: 0, heading: Math.PI },
       milestones: { label: 'Milestones', x: 0, z: -18, heading: -Math.PI / 2 },
-      flowers: { label: 'Flower Court', x: 0, z: 19, heading: Math.PI / 2 }
+      flowers: { label: 'Flower Court', x: 0, z: 19, heading: Math.PI / 2 },
+      track: { label: 'F1 Circuit', x: 82, z: 8, heading: -Math.PI / 2 }
+    };
+
+    // Formula 1 Grand Prix Spline Track & Bumper Race State
+    this.gameMode = 'museum'; // 'museum' | 'race' | 'bumper'
+    this.trackHalfWidth = 6.8;
+    this.trackRadiusMid = 84;
+    this.trackRadiusInner = 69.5;
+    this.trackRadiusOuter = 98;
+    this.trackSamples = [];
+    this.trackLength = 540;
+    this.drsZones = [];
+    this.f1GantryLights = [];
+    this.inDrsZone = false;
+    this.trackBoostPads = [];
+    this.trackBarriers = [];
+    this.trackSignMats = [];
+    this.aiCars = [];
+    this.impactSparks = [];
+    this.cameraShake = 0;
+    this.boostPadTimer = 0;
+    this.bumpCooldowns = new Map();
+    this.carTemplateScene = null;
+
+    this.raceState = {
+      active: false,
+      finished: false,
+      raceId: null,
+      raceStartAt: 0,
+      finishedAt: 0,
+      countdown: 0,
+      lastCountdownTick: 0,
+      lightsLit: 0,
+      sectorMask: 0,
+      prevU: 0,
+      lap: 1,
+      totalLaps: 3,
+      checkpointMask: 0,
+      prevZSign: 1,
+      elapsedTime: 0,
+      lapStartTime: 0,
+      bestLap: null,
+      bumperScore: 0,
+      bumperHits: 0,
+      lastHudEmit: 0
     };
 
     this.paintPresets = {
@@ -535,7 +625,7 @@ export class CarMuseumGame {
     // 1. Folio-2025 Playground Ground (Terracotta Soil + Olive Grass + Aqua Shore)
     const gTex = createFolioGroundTexture();
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(240, 240),
+      new THREE.PlaneGeometry(360, 360),
       new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.85, metalness: 0.02 })
     );
     ground.rotation.x = -Math.PI / 2;
@@ -612,14 +702,17 @@ export class CarMuseumGame {
     addPlazaSlab(18, 46, 0, -38);  // North Milestones Boulevard
     addPlazaSlab(18, 36, 0, 32);   // South Flower Courtyard
 
-    // Outer Open-World Perimeter Ring (r = 76m)
+    // Outer Open-World Perimeter Ring (r = 122m, cleanly outside F1 Grand Prix Circuit)
     const outerRing = new THREE.Mesh(
-      new THREE.RingGeometry(75.5, 76.4, 96),
-      new THREE.MeshBasicMaterial({ color: '#ff6d1f', transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+      new THREE.RingGeometry(121.2, 122.4, 120),
+      new THREE.MeshBasicMaterial({ color: '#ff6d1f', transparent: true, opacity: 0.36, side: THREE.DoubleSide })
     );
     outerRing.rotation.x = -Math.PI / 2;
     outerRing.position.y = 0.02;
     this.scene.add(outerRing);
+
+    // Formula 1 Grand Prix Circuit around the Museum Grounds
+    this.buildLoveRaceTrack();
 
     // Centerpiece Pedestal + Floating Heart Sculpture (Folio low-poly stepped plinth)
     const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, 1.25, 12), this.wainscotMat);
@@ -744,6 +837,447 @@ export class CarMuseumGame {
     this.scene.add(this.fireflies);
   }
 
+  buildF1Spline() {
+    // 12-turn FIA-style circuit wrapping around the entire museum (Start/Finish on East Straight at u=0)
+    const rawPts = [
+      new THREE.Vector3(82, 0, 0),    // Start/Finish Main DRS Straight
+      new THREE.Vector3(82, 0, -28),  // Turn 1 Braking Zone
+      new THREE.Vector3(66, 0, -76),  // Turn 1 Heavy Hairpin Apex
+      new THREE.Vector3(24, 0, -90),  // Sweeping North Esses Entry
+      new THREE.Vector3(-14, 0, -76), // North Technical Chicane
+      new THREE.Vector3(-64, 0, -86), // Fast Left Sweep
+      new THREE.Vector3(-86, 0, -40), // Back DRS Straight Entry
+      new THREE.Vector3(-86, 0, 32),  // Back DRS Straight End
+      new THREE.Vector3(-66, 0, 80),  // Double-Apex Spoon Hairpin
+      new THREE.Vector3(-16, 0, 74),  // South Technical Chicane
+      new THREE.Vector3(28, 0, 92),   // South-East Monza Curve
+      new THREE.Vector3(74, 0, 72),   // Final Parabolica onto Main Straight
+      new THREE.Vector3(82, 0, 30)    // Main Straight Join
+    ];
+    this.f1Curve = new THREE.CatmullRomCurve3(rawPts, true, 'catmullrom', 0.45);
+    this.trackLength = this.f1Curve.getLength();
+
+    const N = 360;
+    const pts = this.f1Curve.getSpacedPoints(N);
+    this.trackSamples = [];
+    for (let i = 0; i < N; i++) {
+      const p = pts[i];
+      const next = pts[(i + 1) % N];
+      const prev = pts[(i - 1 + N) % N];
+      const txRaw = next.x - prev.x;
+      const tzRaw = next.z - prev.z;
+      const len = Math.hypot(txRaw, tzRaw) || 1;
+      const tx = txRaw / len;
+      const tz = tzRaw / len;
+      // Right-hand lateral normal (+nx = outer/right side of track, -nx = inner/left side)
+      const nx = -tz;
+      const nz = tx;
+
+      // Signed curvature estimate for realistic apex kerb & gravel trap placement
+      const next2 = pts[(i + 4) % N];
+      const prev2 = pts[(i - 4 + N) % N];
+      const v1x = p.x - prev2.x;
+      const v1z = p.z - prev2.z;
+      const v2x = next2.x - p.x;
+      const v2z = next2.z - p.z;
+      const cross = (v1x * v2z - v1z * v2x) / ((Math.hypot(v1x, v1z) * Math.hypot(v2x, v2z)) || 1);
+
+      this.trackSamples.push({
+        idx: i,
+        u: i / N,
+        s: (i / N) * this.trackLength,
+        x: p.x,
+        z: p.z,
+        tx,
+        tz,
+        nx,
+        nz,
+        heading: Math.atan2(tz, tx),
+        curvature: cross
+      });
+    }
+  }
+
+  getSplineFrameAtU(u, lateral = 0) {
+    const N = this.trackSamples.length;
+    const wrapped = ((u % 1) + 1) % 1;
+    const idx = Math.floor(wrapped * N) % N;
+    const sp = this.trackSamples[idx];
+    return {
+      x: sp.x + sp.nx * lateral,
+      z: sp.z + sp.nz * lateral,
+      heading: sp.heading,
+      tx: sp.tx,
+      tz: sp.tz,
+      nx: sp.nx,
+      nz: sp.nz,
+      u: sp.u,
+      s: sp.s
+    };
+  }
+
+  getClosestTrackInfo(x, z) {
+    let best = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < this.trackSamples.length; i++) {
+      const sp = this.trackSamples[i];
+      const dx = x - sp.x;
+      const dz = z - sp.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        best = sp;
+      }
+    }
+    const dx = x - best.x;
+    const dz = z - best.z;
+    const lateral = dx * best.nx + dz * best.nz;
+    return { sample: best, lateral, distSq: bestDistSq };
+  }
+
+  buildSplineRibbon(wStart, wEnd, y, mat, filterFn = null, uSegmentOnly = false) {
+    const N = this.trackSamples.length;
+    const positions = [];
+    const normals = [];
+    const indices = [];
+    let vCount = 0;
+
+    for (let i = 0; i < N; i++) {
+      const a = this.trackSamples[i];
+      const b = this.trackSamples[(i + 1) % N];
+      if (filterFn && !filterFn(a, i)) continue;
+      if (uSegmentOnly && (i % 2 === 1)) continue;
+
+      const ax0 = a.x + a.nx * wStart;
+      const az0 = a.z + a.nz * wStart;
+      const ax1 = a.x + a.nx * wEnd;
+      const az1 = a.z + a.nz * wEnd;
+      const bx0 = b.x + b.nx * wStart;
+      const bz0 = b.z + b.nz * wStart;
+      const bx1 = b.x + b.nx * wEnd;
+      const bz1 = b.z + b.nz * wEnd;
+
+      positions.push(
+        ax0, y, az0,
+        ax1, y, az1,
+        bx0, y, bz0,
+        bx1, y, bz1
+      );
+      for (let k = 0; k < 4; k++) normals.push(0, 1, 0);
+      indices.push(vCount, vCount + 1, vCount + 2, vCount + 2, vCount + 1, vCount + 3);
+      vCount += 4;
+    }
+    if (!vCount) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setIndex(indices);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  buildLoveRaceTrack() {
+    this.buildF1Spline();
+    const HW = this.trackHalfWidth; // 6.8m -> 13.6m wide F1 Grand Prix asphalt!
+
+    // 1. Gravel Runoff Aprons outside corners + F1 Dark Carbon Asphalt Ribbon
+    const gravelMat = new THREE.MeshStandardMaterial({ color: '#9c8669', roughness: 0.95, side: THREE.DoubleSide });
+    this.buildSplineRibbon(-HW - 2.6, -HW - 0.5, 0.022, gravelMat, (s) => Math.abs(s.curvature) > 0.045);
+    this.buildSplineRibbon(HW + 0.5, HW + 3.2, 0.022, gravelMat, (s) => Math.abs(s.curvature) > 0.045);
+
+    const tarmacMat = new THREE.MeshStandardMaterial({ color: '#1b1726', roughness: 0.72, metalness: 0.1, side: THREE.DoubleSide });
+    this.buildSplineRibbon(-HW, HW, 0.032, tarmacMat);
+
+    // 2. Crisp FIA White Track Edge Boundaries + Subtle Racing Line
+    const whiteLineMat = new THREE.MeshBasicMaterial({ color: '#f8f5f0', side: THREE.DoubleSide });
+    this.buildSplineRibbon(-HW + 0.15, -HW + 0.42, 0.042, whiteLineMat);
+    this.buildSplineRibbon(HW - 0.42, HW - 0.15, 0.042, whiteLineMat);
+    const midLineMat = new THREE.MeshBasicMaterial({ color: '#ff6d1f', transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+    this.buildSplineRibbon(-0.12, 0.12, 0.04, midLineMat, null, true);
+
+    // 3. Alternating FIA Red & Cream Sawtooth Apex Kerbs (every corner + subtle straight curbs)
+    const redKerb = new THREE.MeshStandardMaterial({ color: '#e11d48', emissive: '#58061c', emissiveIntensity: 0.3, roughness: 0.45, side: THREE.DoubleSide });
+    const whiteKerb = new THREE.MeshStandardMaterial({ color: '#f8f5f0', roughness: 0.45, side: THREE.DoubleSide });
+    this.buildSplineRibbon(-HW - 0.85, -HW, 0.044, redKerb, (_, i) => i % 2 === 0);
+    this.buildSplineRibbon(-HW - 0.85, -HW, 0.044, whiteKerb, (_, i) => i % 2 === 1);
+    this.buildSplineRibbon(HW, HW + 0.85, 0.044, redKerb, (_, i) => i % 2 === 0);
+    this.buildSplineRibbon(HW, HW + 0.85, 0.044, whiteKerb, (_, i) => i % 2 === 1);
+
+    // 4. Two Official DRS Zones (Glowing Emerald DRS Lanes on East Main Straight & West Back Straight)
+    this.drsZones = [
+      { name: 'DRS 1 · Main Straight', uMin: 0.94, uMax: 1.045 }, // wraps u across 0 -> 0.045
+      { name: 'DRS 2 · Back Straight', uMin: 0.48, uMax: 0.59 }
+    ];
+    const drsStripeMat = new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: 0.34, side: THREE.DoubleSide });
+    this.buildSplineRibbon(-1.9, 1.9, 0.043, drsStripeMat, (s) => (s.u >= 0.94 || s.u <= 0.045) || (s.u >= 0.48 && s.u <= 0.59), true);
+
+    // 5. F1 Safety Armco Posts & Circuit Track Floodlights
+    const postGeo = new THREE.BoxGeometry(0.32, 0.95, 0.32);
+    const postMat = new THREE.MeshStandardMaterial({ color: '#3b324e', metalness: 0.5, roughness: 0.4 });
+    const lightStripMat = new THREE.MeshBasicMaterial({ color: '#ff366c' });
+    const N = this.trackSamples.length;
+    for (let i = 0; i < N; i += 6) {
+      const sp = this.trackSamples[i];
+      const ox = sp.x + sp.nx * (HW + 1.5);
+      const oz = sp.z + sp.nz * (HW + 1.5);
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(ox, 0.47, oz);
+      post.rotation.y = -sp.heading;
+      this.scene.add(post);
+
+      if (i % 18 === 0) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.38), lightStripMat);
+        cap.position.set(ox, 1.0, oz);
+        this.scene.add(cap);
+        this.addSmallLight(sp.x, 3.8, sp.z, (i % 36 === 0) ? '#ffb870' : '#ff758c', 2.4, 20);
+      }
+    }
+
+    // 6. Official FIA Checkered Finish Line, 5-Red-Lights Gantry & Staggered Grid Boxes at u = 0
+    const sf = this.getSplineFrameAtU(0, 0);
+    const checkerCanvas = document.createElement('canvas');
+    checkerCanvas.width = 256;
+    checkerCanvas.height = 64;
+    const ck = checkerCanvas.getContext('2d');
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 14; c++) {
+        ck.fillStyle = (r + c) % 2 === 0 ? '#f8f5f0' : '#14101f';
+        ck.fillRect(c * (256 / 14), r * 32, 256 / 14 + 1, 32);
+      }
+    }
+    const ckTex = new THREE.CanvasTexture(checkerCanvas);
+    ckTex.colorSpace = THREE.SRGBColorSpace;
+    const startLine = new THREE.Mesh(new THREE.PlaneGeometry(HW * 1.9, 2.8), new THREE.MeshBasicMaterial({ map: ckTex }));
+    startLine.rotation.x = -Math.PI / 2;
+    startLine.rotation.z = -sf.heading - Math.PI / 2;
+    startLine.position.set(sf.x, 0.049, sf.z);
+    this.scene.add(startLine);
+
+    // Overhead FIA 5-Pod Start Gantry
+    const gantry = new THREE.Group();
+    gantry.position.set(sf.x, 0, sf.z);
+    gantry.rotation.y = -sf.heading - Math.PI / 2;
+    const gSteelMat = new THREE.MeshStandardMaterial({ color: '#1f182e', metalness: 0.6, roughness: 0.35 });
+    const gGoldMat = new THREE.MeshStandardMaterial({ color: '#ffb870', roughness: 0.3, metalness: 0.55 });
+    const gRoseMat = new THREE.MeshStandardMaterial({ color: '#ff366c', emissive: '#6a0726', emissiveIntensity: 0.45, roughness: 0.35 });
+
+    [-HW - 0.5, HW + 0.5].forEach((offX) => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.65, 6.8, 0.65), gRoseMat);
+      col.position.set(offX, 3.4, 0);
+      col.castShadow = true;
+      gantry.add(col);
+      const wc = this.getSplineFrameAtU(0, offX);
+      this.colliders.push({ x: wc.x, z: wc.z, r: 0.7 });
+    });
+
+    const archBeam = new THREE.Mesh(new THREE.BoxGeometry(HW * 2 + 1.8, 0.5, 0.7), gSteelMat);
+    archBeam.position.set(0, 6.7, 0);
+    gantry.add(archBeam);
+
+    const bannerTex = createPlacardTexture({
+      eyebrow: 'Formula Bakudi · Grand Prix Circuit',
+      title: 'RISHI ❤ HETVI F1',
+      width: 960,
+      height: 200,
+      bgTop: '#24122e',
+      bgBot: '#120a1c',
+      accent: '#ff758c'
+    });
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(11.8, 1.9), new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide }));
+    banner.position.set(0, 5.45, 0);
+    gantry.add(banner);
+
+    // 5 Red Start Light Pods Hanging Under the Banner
+    this.f1GantryLights = [];
+    for (let li = 0; li < 5; li++) {
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.05, 0.45), gSteelMat);
+      pod.position.set(-2.4 + li * 1.2, 4.15, 0);
+      gantry.add(pod);
+      const bulbMat = new THREE.MeshBasicMaterial({ color: '#33111a' });
+      const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.52, 16), bulbMat);
+      bulb.rotation.x = Math.PI / 2;
+      bulb.position.set(-2.4 + li * 1.2, 4.05, 0);
+      gantry.add(bulb);
+      this.f1GantryLights.push(bulbMat);
+    }
+    this.scene.add(gantry);
+    this.addSmallLight(sf.x, 6.2, sf.z, '#ff758c', 5.0, 24);
+
+    // Staggered F1 Grid Boxes P1-P4 along Main Straight (u = 0.992 .. 0.972)
+    const gridLineMat = new THREE.MeshBasicMaterial({ color: '#f8f5f0', transparent: true, opacity: 0.86, side: THREE.DoubleSide });
+    [
+      { u: 0.991, lat: -2.4 },
+      { u: 0.985, lat: 2.4 },
+      { u: 0.977, lat: -2.4 },
+      { u: 0.971, lat: 2.4 }
+    ].forEach(({ u, lat }) => {
+      const gf = this.getSplineFrameAtU(u, lat);
+      const boxMesh = new THREE.Group();
+      boxMesh.position.set(gf.x, 0.047, gf.z);
+      boxMesh.rotation.y = -gf.heading - Math.PI / 2;
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.18), gridLineMat);
+      front.rotation.x = -Math.PI / 2;
+      front.position.set(0, 0, -1.4);
+      boxMesh.add(front);
+      [-1.25, 1.25].forEach((sx) => {
+        const arm = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 1.6), gridLineMat);
+        arm.rotation.x = -Math.PI / 2;
+        arm.position.set(sx, 0, -0.65);
+        boxMesh.add(arm);
+      });
+      this.scene.add(boxMesh);
+    });
+
+    // 7. F1 Pit Lane & Team Paddock Garage Parallel to Inside of Main Straight
+    const pitWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.05, 44), new THREE.MeshStandardMaterial({ color: '#2b1e3f', roughness: 0.6 }));
+    pitWall.position.set(sf.x - HW - 1.2, 0.52, sf.z);
+    pitWall.castShadow = true;
+    this.scene.add(pitWall);
+    const pitLane = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 44), new THREE.MeshStandardMaterial({ color: '#221c30', roughness: 0.8 }));
+    pitLane.rotation.x = -Math.PI / 2;
+    pitLane.position.set(sf.x - HW - 4.4, 0.029, sf.z);
+    this.scene.add(pitLane);
+    const garage = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.8, 28), this.wainscotMat);
+    garage.position.set(sf.x - HW - 9.4, 1.9, sf.z);
+    garage.castShadow = true;
+    this.scene.add(garage);
+    const garageSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 2.0),
+      new THREE.MeshBasicMaterial({
+        map: createPlacardTexture({ eyebrow: 'Team Paddock · Garage 01', title: 'SCUDERIA BAKUDI', width: 960, height: 180, bgTop: '#d12450', bgBot: '#5e0a23', accent: '#ffffff' }),
+        side: THREE.DoubleSide
+      })
+    );
+    garageSign.rotation.y = Math.PI / 2;
+    garageSign.position.set(sf.x - HW - 7.25, 3.1, sf.z);
+    this.scene.add(garageSign);
+
+    // 8. Grandstand Bleachers Outside Main Straight
+    const standGroup = new THREE.Group();
+    standGroup.position.set(sf.x + HW + 6.5, 0, sf.z - 2);
+    const tierMat = new THREE.MeshStandardMaterial({ color: '#251a3a', roughness: 0.6 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: '#e11d48', roughness: 0.45 });
+    for (let t = 0; t < 4; t++) {
+      const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 26), tierMat);
+      stepMesh.position.set(t * 1.45, 0.45 + t * 0.85, 0);
+      stepMesh.castShadow = true;
+      standGroup.add(stepMesh);
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.2, 25), seatMat);
+      bench.position.set(t * 1.45 - 0.4, 0.95 + t * 0.85, 0);
+      standGroup.add(bench);
+    }
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.25, 26.8), gRoseMat);
+    roof.position.set(2.4, 5.4, 0);
+    roof.rotation.z = 0.14;
+    standGroup.add(roof);
+    this.scene.add(standGroup);
+
+    // 9. Overhead Sector Timing Arches (Sector 1, Sector 2, Sector 3) + 100m/50m Braking Boards
+    [
+      { u: 0.28, label: 'SECTOR 1 · T1', color: '#38bdf8' },
+      { u: 0.56, label: 'SECTOR 2 · DRS', color: '#22c55e' },
+      { u: 0.82, label: 'SECTOR 3 · PARABOLICA', color: '#ff6d1f' }
+    ].forEach(({ u, label, color }) => {
+      const f = this.getSplineFrameAtU(u, 0);
+      const arch = new THREE.Group();
+      arch.position.set(f.x, 0, f.z);
+      arch.rotation.y = -f.heading - Math.PI / 2;
+      const barMat = new THREE.MeshBasicMaterial({ color });
+      [-HW - 0.4, HW + 0.4].forEach((ox) => {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.4, 0.4), barMat);
+        p.position.set(ox, 2.7, 0);
+        arch.add(p);
+      });
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(10.5, 1.35),
+        new THREE.MeshBasicMaterial({
+          map: createPlacardTexture({ eyebrow: 'FIA Live Timing', title: label, width: 760, height: 150, accent: color }),
+          side: THREE.DoubleSide
+        })
+      );
+      sign.position.set(0, 5.1, 0);
+      arch.add(sign);
+      this.scene.add(arch);
+    });
+
+    // F1 Braking Distance Boards (100m & 50m) before Turn 1 & Spoon Hairpin
+    [
+      { u: 0.04, txt: '100' }, { u: 0.055, txt: '50' },
+      { u: 0.58, txt: '100' }, { u: 0.595, txt: '50' }
+    ].forEach(({ u, txt }) => {
+      const bf = this.getSplineFrameAtU(u, HW + 1.9);
+      const board = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.7, 1.3),
+        new THREE.MeshBasicMaterial({
+          map: createPlacardTexture({ eyebrow: 'BRAKE', title: `${txt}m`, width: 280, height: 220, bgTop: '#e11d48', bgBot: '#7f1d1d', accent: '#ffffff' }),
+          side: THREE.DoubleSide
+        })
+      );
+      board.position.set(bf.x, 1.5, bf.z);
+      board.rotation.y = -bf.heading - Math.PI / 2;
+      this.scene.add(board);
+    });
+
+    // 10. Turbo Boost Speed Pads placed on Fast Apex Exits
+    const boostUs = [0.02, 0.34, 0.53, 0.88];
+    const padGeo = new THREE.PlaneGeometry(3.4, 5.2);
+    const boostCanvas = document.createElement('canvas');
+    boostCanvas.width = 128;
+    boostCanvas.height = 192;
+    const bctx = boostCanvas.getContext('2d');
+    bctx.fillStyle = '#0f2419';
+    bctx.fillRect(0, 0, 128, 192);
+    bctx.strokeStyle = '#22c55e';
+    bctx.lineWidth = 10;
+    [46, 98, 150].forEach((cy) => {
+      bctx.beginPath();
+      bctx.moveTo(24, cy + 20);
+      bctx.lineTo(64, cy - 18);
+      bctx.lineTo(104, cy + 20);
+      bctx.stroke();
+    });
+    const boostTex = new THREE.CanvasTexture(boostCanvas);
+    boostTex.colorSpace = THREE.SRGBColorSpace;
+    const padMat = new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, opacity: 0.94 });
+    boostUs.forEach((u) => {
+      const pf = this.getSplineFrameAtU(u, 0);
+      const pad = new THREE.Mesh(padGeo, padMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.rotation.z = -pf.heading - Math.PI / 2;
+      pad.position.set(pf.x, 0.052, pf.z);
+      this.scene.add(pad);
+      this.trackBoostPads.push({ x: pf.x, z: pf.z, r: 3.3, mesh: pad });
+    });
+
+    // 11. Solid F1 Tire-Stack Chicane Obstacles along S-Bends & Hairpins (with sparks & bounce)
+    const tireMat = new THREE.MeshStandardMaterial({ color: '#1b1724', roughness: 0.85 });
+    const tireBandRed = new THREE.MeshStandardMaterial({ color: '#e11d48', emissive: '#590822', emissiveIntensity: 0.4, roughness: 0.4 });
+    const tireBandCream = new THREE.MeshStandardMaterial({ color: '#f8f5f0', roughness: 0.45 });
+    [
+      { u: 0.16, lat: -3.8 }, { u: 0.24, lat: 3.8 },
+      { u: 0.40, lat: -3.6 }, { u: 0.65, lat: 3.8 },
+      { u: 0.74, lat: -3.8 }, { u: 0.86, lat: 3.6 }
+    ].forEach(({ u, lat }, idx) => {
+      const tf = this.getSplineFrameAtU(u, lat);
+      const stack = new THREE.Group();
+      stack.position.set(tf.x, 0, tf.z);
+      for (let tier = 0; tier < 3; tier++) {
+        const tire = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.95, 0.98, 0.46, 16),
+          tier === 1 ? (idx % 2 === 0 ? tireBandRed : tireBandCream) : tireMat
+        );
+        tire.position.y = 0.23 + tier * 0.46;
+        tire.castShadow = true;
+        tire.receiveShadow = true;
+        stack.add(tire);
+      }
+      this.scene.add(stack);
+      this.colliders.push({ x: tf.x, z: tf.z, r: 0.98, isBumperObstacle: true });
+    });
+  }
+
   async loadFolioSceneryProps() {
     const loadOpt = (path) => new Promise((resolve) => {
       this.loader.load(path, resolve, undefined, () => resolve(null));
@@ -859,11 +1393,11 @@ export class CarMuseumGame {
       });
     }
 
-    // Smashable Brick Stacks near North Stunt Ramp
+    // Smashable Brick Stacks near North Stunt Ramp & Circuit Straightaways
     if (brickGltf && brickGltf.scene.children.length > 0) {
       const { wrapper: brickTpl, height: bh } = groundZeroTemplate(brickGltf.scene.children[0]);
       const step = Math.max(0.65, bh);
-      [[-8, -56], [8, -56]].forEach(([bx, bz]) => {
+      [[-8, -56], [8, -56], [-3.2, -76], [3.2, 76]].forEach(([bx, bz]) => {
         for (let r = 0; r < 2; r++) {
           for (let i = 0; i < 2 - r; i++) {
             addDynamicProp(brickTpl, bx + (i - (1 - r) / 2) * 0.95, r * step, bz, 0.55);
@@ -871,6 +1405,27 @@ export class CarMuseumGame {
         }
       });
     }
+
+    // Smashable Folio Traffic Cones placed on F1 Circuit Apexes & Chicanes
+    const coneTpl = new THREE.Group();
+    const coneBase = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.75), new THREE.MeshStandardMaterial({ color: '#1b142b', roughness: 0.65 }));
+    coneBase.position.y = 0.06;
+    coneTpl.add(coneBase);
+    const coneBody = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.92, 12), new THREE.MeshStandardMaterial({ color: '#ff6d1f', emissive: '#4d1400', emissiveIntensity: 0.35, roughness: 0.38 }));
+    coneBody.position.y = 0.52;
+    coneBody.castShadow = true;
+    coneTpl.add(coneBody);
+    const coneStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.22, 12), new THREE.MeshBasicMaterial({ color: '#f8f2ec' }));
+    coneStripe.position.y = 0.5;
+    coneTpl.add(coneStripe);
+
+    [0.12, 0.32, 0.45, 0.68, 0.78, 0.91].forEach((uBase, idx) => {
+      const lat = idx % 2 === 0 ? -2.4 : 2.4;
+      for (let k = -1; k <= 1; k++) {
+        const cf = this.getSplineFrameAtU(uBase + k * 0.008, lat);
+        addDynamicProp(coneTpl, cf.x, 0, cf.z, 0.55);
+      }
+    });
   }
 
   buildCarRig(carObj, sceneClone, withHeadlights = false) {
@@ -962,6 +1517,33 @@ export class CarMuseumGame {
       });
     }
 
+    // Toggleable 3D Neon Bumper Guard Ring (shown during Bumper Race mode)
+    const bumperGroup = new THREE.Group();
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: carObj === this.car ? '#ff366c' : '#38bdf8',
+      emissive: carObj === this.car ? '#ff2965' : '#0ea5e9',
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+      metalness: 0.3
+    });
+    const bumperTube = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.14, 10, 32), ringMat);
+    bumperTube.rotation.x = Math.PI / 2;
+    bumperTube.scale.set(1.22, 0.78, 1);
+    bumperTube.position.y = 0.42;
+    bumperGroup.add(bumperTube);
+
+    const railMat = new THREE.MeshStandardMaterial({ color: '#ffd08a', roughness: 0.3, metalness: 0.55 });
+    const bumperCore = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.055, 8, 32), railMat);
+    bumperCore.rotation.x = Math.PI / 2;
+    bumperCore.scale.set(1.22, 0.78, 1);
+    bumperCore.position.y = 0.52;
+    bumperGroup.add(bumperCore);
+
+    bumperGroup.visible = this.gameMode === 'bumper';
+    carObj.group.add(bumperGroup);
+    carObj.bumperRing = bumperGroup;
+    carObj.bumperMat = ringMat;
+
     carObj.group.position.copy(carObj.pos);
     this.scene.add(carObj.group);
     this.setCarPaint(carObj.paint, carObj);
@@ -971,10 +1553,49 @@ export class CarMuseumGame {
     const gltf = await new Promise((resolve, reject) => {
       this.loader.load('assets/car-world/default.glb', resolve, undefined, reject);
     });
+    this.carTemplateScene = gltf.scene;
 
     this.buildCarRig(this.car, gltf.scene.clone(true), true);
     this.buildCarRig(this.remoteCar, gltf.scene.clone(true), false);
     this.remoteCar.group.visible = false;
+
+    // 2 AI F1 Rival Cars running on the spline circuit
+    const rivalConfigs = [
+      { id: 'ai-1', name: 'Gold Pace', paint: 'gold', bumperColor: '#ffb870', baseSpeed: 32.5, laneOffset: -2.4, uStart: 0.985 },
+      { id: 'ai-2', name: 'Midnight Dash', paint: 'obsidian', bumperColor: '#a855f7', baseSpeed: 29.5, laneOffset: 2.4, uStart: 0.971 }
+    ];
+    rivalConfigs.forEach((cfg) => {
+      const sp = this.getSplineFrameAtU(cfg.uStart, cfg.laneOffset);
+      const aiObj = {
+        group: new THREE.Group(),
+        bodyPivot: new THREE.Group(),
+        parts: {},
+        wheels: [],
+        pos: new THREE.Vector3(sp.x, 0, sp.z),
+        heading: sp.heading,
+        speed: 0,
+        steerAngle: 0,
+        roll: 0,
+        pitch: 0,
+        paint: cfg.paint,
+        id: cfg.id,
+        name: cfg.name,
+        baseSpeed: cfg.baseSpeed,
+        laneOffset: cfg.laneOffset,
+        uStart: cfg.uStart,
+        trackU: cfg.uStart,
+        knockVx: 0,
+        knockVz: 0,
+        lap: 1
+      };
+      this.buildCarRig(aiObj, gltf.scene.clone(true), false);
+      if (aiObj.bumperMat) {
+        aiObj.bumperMat.color.set(cfg.bumperColor);
+        aiObj.bumperMat.emissive.set(cfg.bumperColor);
+      }
+      aiObj.group.visible = false;
+      this.aiCars.push(aiObj);
+    });
 
     // 3D Beacon Marker floating above the 2nd car
     const diamond = new THREE.Mesh(
@@ -1031,6 +1652,9 @@ export class CarMuseumGame {
 
   pushNetworkState(force = false) {
     if (!this.multiplayer) return;
+    const myProg = this.gameMode !== 'museum'
+      ? this.getTrackProgressValue(this.car.pos.x, this.car.pos.z, this.raceState.lap)
+      : 0;
     this.multiplayer.broadcastState({
       x: this.car.pos.x,
       y: this.car.pos.y,
@@ -1040,42 +1664,48 @@ export class CarMuseumGame {
       steerAngle: this.car.steerAngle,
       paint: this.car.paint,
       boosting: this.car.boosting,
-      braking: this.car.braking
+      braking: this.car.braking,
+      raceMode: this.gameMode,
+      raceId: this.raceState.raceId,
+      raceStartAt: this.raceState.raceStartAt,
+      raceLap: this.raceState.lap,
+      raceProg: myProg,
+      raceFinishedAt: this.raceState.finishedAt,
+      bumperScore: this.raceState.bumperScore,
+      bumperHits: this.raceState.bumperHits
     }, force);
   }
 
-  placeOnOppositeSide(peer) {
-    const px = peer.x || 0;
-    const pz = peer.z || 11;
-    let sx = 0;
-    let sz = -44;
-    let heading = Math.PI / 2;
-
-    if (Math.abs(px) > Math.abs(pz)) {
-      sx = px > 0 ? -42 : 42;
-      sz = 0;
-      heading = px > 0 ? 0 : Math.PI;
-    } else if (pz < -5) {
-      sx = 0;
-      sz = 14;
-      heading = -Math.PI / 2;
-    } else {
-      sx = 0;
-      sz = -44;
-      heading = Math.PI / 2;
+  placeNearbyPeer(peer) {
+    const px = peer.x ?? 0;
+    const pz = peer.z ?? 11;
+    const heading = peer.heading ?? -Math.PI / 2;
+    // Place joining car 5.5m beside/diagonal from partner so BOTH cars are immediately visible on screen
+    const sideAngle = heading + Math.PI * 0.5;
+    let sx = px + Math.cos(sideAngle) * 5.2;
+    let sz = pz + Math.sin(sideAngle) * 5.2;
+    if (Math.hypot(sx, sz) < 4.5) {
+      sx = px - Math.cos(sideAngle) * 5.2;
+      sz = pz - Math.sin(sideAngle) * 5.2;
     }
 
     this.car.pos.set(sx, 0, sz);
     this.car.vy = 0;
     this.car.speed = 0;
     this.car.heading = heading;
+    this.car.group.position.copy(this.car.pos);
+    this.car.group.rotation.y = -this.car.heading;
   }
 
   initMultiplayer() {
     this.multiplayer = new MuseumMultiplayer({
+      onCloudStatus: (info) => {
+        if (this.callbacks.onCloudStatus) this.callbacks.onCloudStatus(info);
+      },
       onPeerJoin: (peer, iAmSecondCar) => {
-        if (iAmSecondCar && !this.hasMovedSinceJoin) {
-          this.placeOnOppositeSide(peer);
+        this.remoteCar.peerId = peer.id;
+        if (iAmSecondCar && !this.hasMovedSinceJoin && this.gameMode === 'museum') {
+          this.placeNearbyPeer(peer);
           if (peer.paint === this.car.paint) {
             this.setCarPaint(peer.paint === 'orange' ? 'rose' : 'orange', this.car);
             if (this.callbacks.onLocalPaintAuto) this.callbacks.onLocalPaintAuto(this.car.paint);
@@ -1087,33 +1717,67 @@ export class CarMuseumGame {
         this.remoteCar.targetPos.copy(this.remoteCar.pos);
         this.remoteCar.heading = peer.heading || 0;
         this.remoteCar.targetHeading = this.remoteCar.heading;
+        this.remoteCar.group.position.copy(this.remoteCar.pos);
+        this.remoteCar.group.rotation.y = -this.remoteCar.heading;
         this.remoteCar.group.visible = true;
         this.setCarPaint(peer.paint || 'rose', this.remoteCar);
         this.didPlayReunionChime = false;
         this.audio.playChime(783.99);
 
+        // If 2nd player joins while host is in Track Race / Bumper Race, let host keep 1v1 cleanly
+        if (this.gameMode === 'race') {
+          this.aiCars.forEach((ai) => { ai.group.visible = false; });
+        }
+
         const dist = Math.round(Math.hypot(this.car.pos.x - peer.x, this.car.pos.z - peer.z));
         if (this.callbacks.onPeerJoin) this.callbacks.onPeerJoin(dist);
       },
       onPeerState: (peer) => {
+        this.remoteCar.peerId = peer.id;
+        if (!this.remoteCar.connected) {
+          this.remoteCar.connected = true;
+          this.remoteCar.group.visible = true;
+        }
         this.remoteCar.targetPos.set(peer.x, peer.y || 0, peer.z);
         this.remoteCar.targetHeading = peer.heading;
         this.remoteCar.speed = peer.speed || 0;
         this.remoteCar.steerAngle = peer.steerAngle || 0;
         this.remoteCar.boosting = !!peer.boosting;
         this.remoteCar.braking = !!peer.braking;
+        this.remoteCar.raceMode = peer.raceMode || 'museum';
+        this.remoteCar.raceId = peer.raceId || null;
+        this.remoteCar.raceLap = peer.raceLap || 1;
+        this.remoteCar.raceProg = peer.raceProg || 0;
+        this.remoteCar.raceFinishedAt = peer.raceFinishedAt || 0;
+        this.remoteCar.bumperScore = peer.bumperScore || 0;
+        this.remoteCar.bumperHits = peer.bumperHits || 0;
         if (peer.paint && peer.paint !== this.remoteCar.paint) {
           this.setCarPaint(peer.paint, this.remoteCar);
         }
       },
+      onPeerRaceSync: ({ raceId, mode, startAt }) => {
+        if (!mode || mode === 'museum') return;
+        this.applySyncedRaceJoin(mode, raceId, startAt);
+      },
       onPeerLeave: () => {
         this.remoteCar.connected = false;
+        this.remoteCar.peerId = null;
         this.remoteCar.group.visible = false;
         if (this.localWayfinder) this.localWayfinder.visible = false;
+        if (this.gameMode === 'race' && this.raceState.active) {
+          this.aiCars.forEach((ai) => { ai.group.visible = true; });
+        }
         if (this.callbacks.onPeerLeave) this.callbacks.onPeerLeave();
       },
       onPeerHorn: () => {
         this.audio.playHorn();
+      },
+      onPeerBump: ({ dx, dz, power }) => {
+        this.car.knockVx += (dx || 0) * (power || 12) * 0.75;
+        this.car.knockVz += (dz || 0) * (power || 12) * 0.75;
+        this.cameraShake = Math.min(0.75, (this.cameraShake || 0) + 0.35);
+        this.spawnImpactSparks(this.car.pos.x, this.car.pos.y, this.car.pos.z, '#38bdf8', 18);
+        this.audio.playBumperHit(1.0);
       }
     });
 
@@ -1451,8 +2115,7 @@ export class CarMuseumGame {
         this.openExhibit(this.nearbyExhibit);
       }
       if (e.code === 'KeyH') {
-        this.audio.playHorn();
-        if (this.multiplayer) this.multiplayer.sendHorn();
+        this.triggerHorn();
       }
       if (e.code === 'KeyC') this.toggleCameraMode();
       if (e.code === 'KeyR') this.respawnCar();
@@ -1517,9 +2180,255 @@ export class CarMuseumGame {
     return this.cameraMode;
   }
 
+  setGameMode(mode = 'museum') {
+    const valid = ['museum', 'race', 'bumper'].includes(mode) ? mode : 'museum';
+    this.gameMode = valid;
+    this.closeExhibit();
+
+    const showBumpers = valid === 'bumper';
+    if (this.car.bumperRing) this.car.bumperRing.visible = showBumpers;
+    if (this.remoteCar.bumperRing) this.remoteCar.bumperRing.visible = showBumpers;
+    const hideAiFor1v1 = valid === 'race' && this.remoteCar.connected;
+    this.aiCars.forEach((ai) => {
+      if (ai.bumperRing) ai.bumperRing.visible = showBumpers;
+      ai.group.visible = valid !== 'museum' && !hideAiFor1v1;
+    });
+
+    if (valid === 'museum') {
+      this.raceState.active = false;
+      this.raceState.finished = false;
+      this.raceState.raceId = null;
+      this.raceState.countdown = 0;
+      this.emitRaceHud(true);
+      this.pushNetworkState(true);
+      return;
+    }
+
+    this.startTrackSession();
+  }
+
+  applySyncedRaceJoin(mode, raceId, startAt) {
+    if (this.raceState.raceId === raceId && this.raceState.active) return;
+    this.gameMode = mode;
+    this.closeExhibit();
+    const showBumpers = mode === 'bumper';
+    if (this.car.bumperRing) this.car.bumperRing.visible = showBumpers;
+    if (this.remoteCar.bumperRing) this.remoteCar.bumperRing.visible = showBumpers;
+    this.aiCars.forEach((ai) => {
+      if (ai.bumperRing) ai.bumperRing.visible = showBumpers;
+    });
+    const remainingSec = Math.max(0.6, Math.min(3.5, ((startAt || Date.now()) - Date.now()) / 1000));
+    this.startTrackSession({
+      raceId,
+      startAt,
+      countdown: remainingSec,
+      broadcastSync: false
+    });
+  }
+
+  startTrackSession(opts = {}) {
+    const isTwoPlayers = this.remoteCar.connected && this.multiplayer && this.remoteCar.peerId;
+    const isLeftGrid = isTwoPlayers ? (this.multiplayer.clientId < this.remoteCar.peerId) : true;
+    const gridU = isLeftGrid ? 0.991 : 0.985;
+    const gridLat = isLeftGrid ? -2.4 : 2.4;
+    const startFrame = this.getSplineFrameAtU(gridU, gridLat);
+
+    this.car.pos.set(startFrame.x, 0, startFrame.z);
+    this.car.vy = 0;
+    this.car.knockVx = 0;
+    this.car.knockVz = 0;
+    this.car.speed = 0;
+    this.car.heading = startFrame.heading;
+    this.hasMovedSinceJoin = true;
+
+    const showAi = !(this.gameMode === 'race' && this.remoteCar.connected);
+    this.aiCars.forEach((ai) => {
+      const af = this.getSplineFrameAtU(ai.uStart, ai.laneOffset);
+      ai.trackU = ai.uStart;
+      ai.knockVx = 0;
+      ai.knockVz = 0;
+      ai.lap = 1;
+      ai.pos.set(af.x, 0, af.z);
+      ai.heading = af.heading;
+      ai.group.position.copy(ai.pos);
+      ai.group.rotation.y = -ai.heading;
+      ai.group.visible = showAi;
+    });
+
+    const raceId = opts.raceId || `race-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const countdownSec = opts.countdown !== undefined ? opts.countdown : 4.2;
+    const raceStartAt = opts.startAt || (Date.now() + Math.round(countdownSec * 1000));
+
+    this.raceState = {
+      active: true,
+      finished: false,
+      raceId,
+      raceStartAt,
+      finishedAt: 0,
+      countdown: countdownSec,
+      lastCountdownTick: 6,
+      lightsLit: 0,
+      sectorMask: 0,
+      prevU: gridU,
+      lap: 1,
+      totalLaps: 3,
+      checkpointMask: 0,
+      prevZSign: 1,
+      elapsedTime: 0,
+      lapStartTime: 0,
+      bestLap: this.raceState.bestLap,
+      bumperScore: 0,
+      bumperHits: 0,
+      lastHudEmit: 0
+    };
+    this.boostPadTimer = 0;
+    this.inDrsZone = false;
+    this.bumpCooldowns.clear();
+
+    if (opts.broadcastSync !== false && this.multiplayer) {
+      this.multiplayer.sendRaceSync({ raceId, mode: this.gameMode, startAt: raceStartAt });
+    }
+    this.emitRaceHud(true);
+    this.pushNetworkState(true);
+  }
+
+  spawnImpactSparks(x, y, z, color = '#ff366c', count = 18) {
+    const geo = new THREE.OctahedronGeometry(0.16, 0);
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? color : '#ffd08a',
+          transparent: true,
+          opacity: 0.95
+        })
+      );
+      m.position.set(x, y + 0.55, z);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 4 + Math.random() * 8;
+      this.scene.add(m);
+      this.impactSparks.push({
+        mesh: m,
+        vx: Math.cos(ang) * spd,
+        vy: 3.5 + Math.random() * 5.5,
+        vz: Math.sin(ang) * spd,
+        life: 0.45 + Math.random() * 0.25
+      });
+    }
+  }
+
+  applyBumpImpact(targetId, hitX, hitZ, intensity = 1) {
+    const now = this.elapsed;
+    const prev = this.bumpCooldowns.get(targetId) || -10;
+    if (now - prev < 0.42) return;
+    this.bumpCooldowns.set(targetId, now);
+
+    const dx = this.car.pos.x - hitX;
+    const dz = this.car.pos.z - hitZ;
+    const dist = Math.hypot(dx, dz) || 1;
+    const nx = dx / dist;
+    const nz = dz / dist;
+
+    const bounceForce = this.gameMode === 'bumper' ? (13 + intensity * 6) : 5.5;
+    this.car.knockVx += nx * bounceForce;
+    this.car.knockVz += nz * bounceForce;
+    this.car.speed *= this.gameMode === 'bumper' ? -0.35 : 0.45;
+    this.cameraShake = Math.min(0.75, 0.35 * intensity);
+
+    const midX = (this.car.pos.x + hitX) * 0.5;
+    const midZ = (this.car.pos.z + hitZ) * 0.5;
+    this.spawnImpactSparks(midX, this.car.pos.y, midZ, '#ff366c', this.gameMode === 'bumper' ? 22 : 10);
+    this.audio.playBumperHit(intensity);
+
+    if (this.gameMode === 'bumper' && this.raceState.active && !this.raceState.finished && this.raceState.countdown <= 0) {
+      const pts = targetId === 'remote' ? 200 : 100;
+      this.raceState.bumperScore += pts;
+      this.raceState.bumperHits += 1;
+      this.boostPadTimer = Math.max(this.boostPadTimer, 0.9);
+      this.emitRaceHud(true);
+    }
+
+    if (targetId === 'remote' && this.multiplayer) {
+      this.multiplayer.sendBump({ dx: -nx, dz: -nz, power: bounceForce });
+    }
+  }
+
+  emitRaceHud(force = false) {
+    if (!this.callbacks.onRaceHud) return;
+    if (!force && (this.elapsed - this.raceState.lastHudEmit) < 0.09) return;
+    this.raceState.lastHudEmit = this.elapsed;
+
+    // Live track position rank among Partner Car & active AI Rivals along F1 spline
+    let rank = 1;
+    let totalRacers = 1;
+    let peerGapMeters = null;
+    const myProg = this.getTrackProgressValue(this.car.pos.x, this.car.pos.z, this.raceState.lap);
+    const lapCircumference = this.trackLength || 540;
+
+    if (this.gameMode !== 'museum') {
+      if (this.remoteCar.connected) {
+        totalRacers += 1;
+        const peerProg = this.remoteCar.raceProg || this.getTrackProgressValue(this.remoteCar.pos.x, this.remoteCar.pos.z, this.remoteCar.raceLap || 1);
+        if (this.raceState.finished && this.remoteCar.raceFinishedAt) {
+          if (this.remoteCar.raceFinishedAt < this.raceState.finishedAt) rank += 1;
+        } else if (this.remoteCar.raceFinishedAt && !this.raceState.finished) {
+          rank += 1;
+        } else if (peerProg > myProg) {
+          rank += 1;
+        }
+        peerGapMeters = Math.round((myProg - peerProg) * lapCircumference);
+      }
+
+      this.aiCars.forEach((ai) => {
+        if (ai.group.visible) {
+          totalRacers += 1;
+          const aiProg = this.getTrackProgressValue(ai.pos.x, ai.pos.z, ai.lap);
+          if (aiProg > myProg) rank += 1;
+        }
+      });
+    }
+
+    this.callbacks.onRaceHud({
+      mode: this.gameMode,
+      active: this.raceState.active,
+      finished: this.raceState.finished,
+      countdown: Math.ceil(this.raceState.countdown),
+      lightsLit: this.raceState.lightsLit,
+      inDrs: this.inDrsZone,
+      lap: this.raceState.lap,
+      totalLaps: this.raceState.totalLaps,
+      elapsedTime: this.raceState.elapsedTime,
+      bestLap: this.raceState.bestLap,
+      bumperScore: this.raceState.bumperScore,
+      bumperHits: this.raceState.bumperHits,
+      rank,
+      totalRacers,
+      peerConnected: this.remoteCar.connected,
+      peerLap: this.remoteCar.raceLap || 1,
+      peerGapMeters,
+      peerBumperScore: this.remoteCar.bumperScore || 0
+    });
+  }
+
+  getTrackProgressValue(x, z, lap) {
+    if (!this.trackSamples.length) return lap - 1;
+    const { sample } = this.getClosestTrackInfo(x, z);
+    // Keep grid slot before start line (u > 0.96 on lap 1 without crossing) cleanly at < 0.0
+    if (lap === 1 && sample.u > 0.94 && (this.raceState.sectorMask || 0) === 0) {
+      return sample.u - 1;
+    }
+    return (lap - 1) + sample.u;
+  }
+
   respawnCar() {
+    if (this.gameMode === 'race' || this.gameMode === 'bumper') {
+      this.startTrackSession();
+      return;
+    }
     this.car.pos.set(0, 0, 11);
     this.car.vy = 0;
+    this.car.knockVx = 0;
+    this.car.knockVz = 0;
     this.car.speed = 0;
     this.car.heading = -Math.PI / 2;
     this.pushNetworkState(true);
@@ -1528,9 +2437,14 @@ export class CarMuseumGame {
   teleportToWing(key) {
     const w = this.wings[key];
     if (!w) return;
+    if (key !== 'track' && this.gameMode !== 'museum') {
+      this.setGameMode('museum');
+    }
     this.closeExhibit();
     this.car.pos.set(w.x, 0, w.z);
     this.car.vy = 0;
+    this.car.knockVx = 0;
+    this.car.knockVz = 0;
     this.car.heading = w.heading;
     this.car.speed = 0;
     this.hasMovedSinceJoin = true;
@@ -1576,6 +2490,170 @@ export class CarMuseumGame {
     return { groundY: maxH, slopePitch };
   }
 
+  triggerHorn() {
+    this.audio.playHorn();
+    if (this.multiplayer) this.multiplayer.sendHorn();
+
+    // Bumper Shockwave blast in Bumper Race mode!
+    if (this.gameMode === 'bumper' && this.raceState.active && this.raceState.countdown <= 0) {
+      const shockRange = 7.2;
+      let hitCount = 0;
+      this.aiCars.forEach((ai) => {
+        if (!ai.group.visible) return;
+        const dx = ai.pos.x - this.car.pos.x;
+        const dz = ai.pos.z - this.car.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < shockRange && d > 0.01) {
+          ai.knockVx += (dx / d) * 18;
+          ai.knockVz += (dz / d) * 18;
+          hitCount++;
+          this.spawnImpactSparks(ai.pos.x, ai.pos.y, ai.pos.z, '#ffb870', 14);
+        }
+      });
+      if (this.remoteCar.connected) {
+        const dx = this.remoteCar.pos.x - this.car.pos.x;
+        const dz = this.remoteCar.pos.z - this.car.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < shockRange && d > 0.01 && this.multiplayer) {
+          this.multiplayer.sendBump({ dx: dx / d, dz: dz / d, power: 18 });
+          hitCount++;
+        }
+      }
+      if (hitCount > 0) {
+        this.raceState.bumperScore += 50 * hitCount;
+        this.raceState.bumperHits += hitCount;
+        this.cameraShake = 0.45;
+        this.audio.playBumperHit(1.1);
+        this.emitRaceHud(true);
+      }
+    }
+  }
+
+  updateRaceAndBumpers() {
+    // 1. Track Boost Pads & Live DRS Zone Detection
+    for (const pad of this.trackBoostPads) {
+      if (Math.hypot(this.car.pos.x - pad.x, this.car.pos.z - pad.z) < pad.r) {
+        if (this.boostPadTimer <= 0.25) {
+          this.audio.playChime(987.77);
+          this.spawnImpactSparks(this.car.pos.x, this.car.pos.y, this.car.pos.z, '#22c55e', 14);
+        }
+        this.boostPadTimer = 1.5;
+      }
+    }
+
+    const trackInfo = this.trackSamples.length ? this.getClosestTrackInfo(this.car.pos.x, this.car.pos.z) : null;
+    const carU = trackInfo ? trackInfo.sample.u : 0;
+    const onTarmac = trackInfo && Math.abs(trackInfo.lateral) <= this.trackHalfWidth + 1.0;
+    this.inDrsZone = !!(onTarmac && (carU >= 0.94 || carU <= 0.045 || (carU >= 0.48 && carU <= 0.59)));
+
+    if (this.gameMode === 'museum' || !this.raceState.active) return;
+
+    // 2. Authentic FIA 5-Red-Lights Start Sequence -> LIGHTS OUT!
+    if (this.raceState.countdown > 0) {
+      this.raceState.countdown -= this.delta;
+      const cd = this.raceState.countdown;
+      const lit = cd <= 0 ? 0 : Math.min(5, Math.max(1, Math.ceil((4.2 - cd) / 0.72)));
+      if (lit !== this.raceState.lightsLit) {
+        this.raceState.lightsLit = lit;
+        this.f1GantryLights.forEach((mat, i) => {
+          mat.color.set(i < lit ? '#ff1e38' : '#33111a');
+        });
+        this.audio.playCountdownBeep(lit === 0);
+        this.emitRaceHud(true);
+      }
+      return;
+    } else if (this.raceState.lightsLit !== 0) {
+      this.raceState.lightsLit = 0;
+      this.f1GantryLights.forEach((mat) => mat.color.set('#33111a'));
+      this.audio.playCountdownBeep(true);
+      this.emitRaceHud(true);
+    }
+
+    // 3. Race Clock & 3-Sector F1 Timing Checkpoints + Finish Line
+    if (!this.raceState.finished) {
+      this.raceState.elapsedTime += this.delta;
+
+      if (carU > 0.22 && carU < 0.42) this.raceState.sectorMask |= 1; // Sector 1
+      if (carU > 0.48 && carU < 0.68) this.raceState.sectorMask |= 2; // Sector 2
+      if (carU > 0.74 && carU < 0.94) this.raceState.sectorMask |= 4; // Sector 3
+
+      // Crossing u = 0 Start/Finish gantry after clearing Sectors 1, 2, 3
+      if (this.raceState.prevU > 0.85 && carU < 0.15 && (this.raceState.sectorMask & 7) === 7) {
+        const lapDuration = this.raceState.elapsedTime - this.raceState.lapStartTime;
+        if (this.raceState.bestLap === null || lapDuration < this.raceState.bestLap) {
+          this.raceState.bestLap = lapDuration;
+        }
+        this.raceState.lapStartTime = this.raceState.elapsedTime;
+        this.raceState.sectorMask = 0;
+
+        if (this.raceState.lap >= this.raceState.totalLaps) {
+          this.raceState.finished = true;
+          this.raceState.finishedAt = Date.now();
+          this.audio.playChime(1046.5);
+          this.spawnBlossomShower(this.car.pos.x, this.car.pos.z);
+          this.emitRaceHud(true);
+          this.pushNetworkState(true);
+        } else {
+          this.raceState.lap += 1;
+          this.audio.playChime(880);
+          this.emitRaceHud(true);
+        }
+      }
+      this.raceState.prevU = carU;
+    }
+
+    // 4. Animate AI F1 Rival Cars smoothly along the Spline Circuit
+    const isBumper = this.gameMode === 'bumper';
+    this.aiCars.forEach((ai, idx) => {
+      if (!ai.group.visible) return;
+      const spd = ai.baseSpeed + Math.sin(this.elapsed * 1.1 + idx * 2) * 2.2;
+      const du = (spd * this.delta) / (this.trackLength || 540);
+      const prevAiU = ai.trackU;
+      ai.trackU = (ai.trackU + du) % 1;
+      if (prevAiU > 0.85 && ai.trackU < 0.15) ai.lap += 1;
+
+      let targetLat = ai.laneOffset + Math.sin(this.elapsed * 1.4 + idx) * 1.4;
+      if (isBumper && trackInfo) {
+        let dU = carU - ai.trackU;
+        if (dU > 0.5) dU -= 1;
+        if (dU < -0.5) dU += 1;
+        if (Math.abs(dU) < 0.06) {
+          targetLat += THREE.MathUtils.clamp(trackInfo.lateral - targetLat, -2.8, 2.8);
+        }
+      }
+      targetLat = THREE.MathUtils.clamp(targetLat, -this.trackHalfWidth + 1.4, this.trackHalfWidth - 1.4);
+
+      const sp = this.getSplineFrameAtU(ai.trackU, targetLat);
+      ai.pos.x += (sp.x - ai.pos.x) * Math.min(1, 7 * this.delta) + ai.knockVx * this.delta;
+      ai.pos.z += (sp.z - ai.pos.z) * Math.min(1, 7 * this.delta) + ai.knockVz * this.delta;
+      ai.knockVx *= Math.exp(-5.5 * this.delta);
+      ai.knockVz *= Math.exp(-5.5 * this.delta);
+
+      // Clamp AI cleanly inside F1 track borders
+      const aiTrack = this.getClosestTrackInfo(ai.pos.x, ai.pos.z);
+      const maxLat = this.trackHalfWidth - 1.15;
+      if (Math.abs(aiTrack.lateral) > maxLat) {
+        const clamped = THREE.MathUtils.clamp(aiTrack.lateral, -maxLat, maxLat);
+        ai.pos.x = aiTrack.sample.x + aiTrack.sample.nx * clamped;
+        ai.pos.z = aiTrack.sample.z + aiTrack.sample.nz * clamped;
+      }
+
+      ai.heading = sp.heading;
+      ai.group.position.copy(ai.pos);
+      ai.group.rotation.y = -ai.heading;
+
+      const aiWheelDelta = (spd * this.delta) / 0.4;
+      ai.wheels.forEach((w) => {
+        if (w.cylinder) {
+          if (w.index === 0 || w.index === 2) w.cylinder.rotation.z += aiWheelDelta;
+          else w.cylinder.rotation.z -= aiWheelDelta;
+        }
+      });
+    });
+
+    this.emitRaceHud(false);
+  }
+
   resolveCollisions() {
     const p = this.car.pos;
     for (const c of this.colliders) {
@@ -1584,34 +2662,88 @@ export class CarMuseumGame {
       const dist = Math.hypot(dx, dz);
       const minD = c.r + 1.1;
       if (dist < minD && dist > 0.001) {
+        const nx = dx / dist;
+        const nz = dz / dist;
         const push = minD - dist;
-        p.x += (dx / dist) * push;
-        p.z += (dz / dist) * push;
-        this.car.speed *= 0.45;
+        p.x += nx * push;
+        p.z += nz * push;
+        if (c.isBumperObstacle) {
+          this.car.knockVx += nx * 8.5;
+          this.car.knockVz += nz * 8.5;
+          this.car.speed *= 0.62;
+          this.cameraShake = Math.max(this.cameraShake, 0.22);
+          this.audio.playBumperHit(0.6);
+          this.spawnImpactSparks(c.x, 0.4, c.z, '#ff6d1f', 10);
+        } else {
+          this.car.speed *= 0.45;
+        }
       }
     }
 
-    // Soft Car-to-Car Bumper Collision when Partner Car is Connected
+    // Car-to-Car Bumper Collision with Partner Car
     if (this.remoteCar.connected) {
       const dx = p.x - this.remoteCar.pos.x;
       const dz = p.z - this.remoteCar.pos.z;
       const dist = Math.hypot(dx, dz);
-      const minD = 2.45;
+      const minD = this.gameMode === 'bumper' ? 2.95 : 2.45;
       if (dist < minD && dist > 0.001 && Math.abs(p.y - this.remoteCar.pos.y) < 1.5) {
-        const push = (minD - dist) * 0.7;
+        const push = (minD - dist) * 0.78;
         p.x += (dx / dist) * push;
         p.z += (dz / dist) * push;
-        this.car.speed *= 0.55;
+        this.applyBumpImpact('remote', this.remoteCar.pos.x, this.remoteCar.pos.z, Math.max(0.9, Math.abs(this.car.speed) / 14));
       }
     }
 
-    const maxRadius = 74.5;
-    const distC = Math.hypot(p.x, p.z);
-    if (distC > maxRadius) {
-      const ratio = maxRadius / distC;
-      p.x *= ratio;
-      p.z *= ratio;
-      this.car.speed *= 0.75;
+    // AI Rival Cars Collisions
+    if (this.gameMode !== 'museum') {
+      for (const ai of this.aiCars) {
+        if (!ai.group.visible) continue;
+        const dx = p.x - ai.pos.x;
+        const dz = p.z - ai.pos.z;
+        const dist = Math.hypot(dx, dz);
+        const minD = this.gameMode === 'bumper' ? 2.95 : 2.4;
+        if (dist < minD && dist > 0.001) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const push = (minD - dist) * 0.7;
+          p.x += nx * push;
+          p.z += nz * push;
+          ai.pos.x -= nx * push * 0.5;
+          ai.pos.z -= nz * push * 0.5;
+          const kick = this.gameMode === 'bumper' ? 14 : 6;
+          ai.knockVx -= nx * kick;
+          ai.knockVz -= nz * kick;
+          this.applyBumpImpact(ai.id, ai.pos.x, ai.pos.z, Math.max(0.85, Math.abs(this.car.speed) / 13));
+        }
+      }
+    }
+
+    // F1 Armco Spline Track Barriers when racing/bumpering vs Open Museum Perimeter
+    if ((this.gameMode === 'race' || this.gameMode === 'bumper') && this.raceState.active && this.trackSamples.length) {
+      const info = this.getClosestTrackInfo(p.x, p.z);
+      const maxLat = this.trackHalfWidth - 1.05;
+      if (Math.abs(info.lateral) > maxLat) {
+        const sign = Math.sign(info.lateral);
+        const clamped = sign * maxLat;
+        p.x = info.sample.x + info.sample.nx * clamped;
+        p.z = info.sample.z + info.sample.nz * clamped;
+        if (this.gameMode === 'bumper') {
+          this.car.knockVx += (-sign * info.sample.nx) * 8.5;
+          this.car.knockVz += (-sign * info.sample.nz) * 8.5;
+          this.audio.playBumperHit(0.65);
+        } else {
+          this.car.speed *= 0.88;
+        }
+      }
+    } else {
+      const distC = Math.hypot(p.x, p.z);
+      const maxRadius = 118;
+      if (distC > maxRadius) {
+        const ratio = maxRadius / distC;
+        p.x *= ratio;
+        p.z *= ratio;
+        this.car.speed *= 0.75;
+      }
     }
   }
 
@@ -1623,7 +2755,8 @@ export class CarMuseumGame {
 
     let throttle = 0;
     let steer = 0;
-    if (!this.selectedExhibit) {
+    const raceLocked = (this.gameMode === 'race' || this.gameMode === 'bumper') && this.raceState.active && this.raceState.countdown > 0;
+    if (!this.selectedExhibit && !raceLocked) {
       if (this.keys['KeyW'] || this.keys['ArrowUp']) throttle += 1;
       if (this.keys['KeyS'] || this.keys['ArrowDown']) throttle -= 1;
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) steer += 1;
@@ -1633,36 +2766,46 @@ export class CarMuseumGame {
     }
 
     if (Math.abs(throttle) > 0.08) this.hasMovedSinceJoin = true;
-    this.car.boosting = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchBoost) && Math.abs(throttle) > 0.1;
+    if (this.boostPadTimer > 0) this.boostPadTimer -= this.delta;
+    this.car.boosting = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchBoost || this.boostPadTimer > 0) && (Math.abs(throttle) > 0.1 || this.boostPadTimer > 0);
     this.car.braking = !!(this.keys['Space'] || this.touchBrake);
 
-    const maxSpeed = this.car.boosting ? 25 : 15;
-    const accel = this.car.boosting ? 34 : 20;
+    const isTrackMode = this.gameMode === 'race' || this.gameMode === 'bumper';
+    const drsOpen = this.inDrsZone && (this.car.boosting || isTrackMode);
+    const baseMax = isTrackMode ? (drsOpen ? 44 : 38) : 25;
+    const boostMax = isTrackMode ? (drsOpen ? 60 : 50) : 36;
+    const maxSpeed = this.boostPadTimer > 0 ? 64 : (this.car.boosting ? boostMax : baseMax);
+    const accel = this.boostPadTimer > 0 ? 88 : (this.car.boosting ? (isTrackMode ? 74 : 46) : (isTrackMode ? 52 : 32));
 
     if (this.car.braking) {
-      this.car.speed *= Math.exp(-8.5 * this.delta);
+      this.car.speed *= Math.exp(-9.5 * this.delta);
+    } else if (this.boostPadTimer > 0 && throttle >= 0) {
+      this.car.speed += accel * this.delta;
     } else if (Math.abs(throttle) > 0.05) {
       this.car.speed += throttle * accel * this.delta;
     } else {
-      this.car.speed *= Math.exp(-3.1 * this.delta);
+      this.car.speed *= Math.exp(-3.4 * this.delta);
     }
 
-    this.car.speed = Math.max(-9, Math.min(maxSpeed, this.car.speed));
+    this.car.speed = Math.max(-15, Math.min(maxSpeed, this.car.speed));
     if (Math.abs(this.car.speed) < 0.04 && Math.abs(throttle) < 0.05) this.car.speed = 0;
 
-    const targetSteer = steer * 0.52;
-    this.car.steerAngle += (targetSteer - this.car.steerAngle) * Math.min(1, 12 * this.delta);
+    const targetSteer = steer * 0.56;
+    this.car.steerAngle += (targetSteer - this.car.steerAngle) * Math.min(1, 13 * this.delta);
 
     const turnDir = this.car.speed >= -0.2 ? 1 : -1;
-    const speedFactor = Math.min(1, Math.abs(this.car.speed) / 4.5);
-    this.car.heading -= this.car.steerAngle * 3.1 * speedFactor * turnDir * this.delta;
+    const speedFactor = Math.min(1, Math.abs(this.car.speed) / 5.5);
+    this.car.heading -= this.car.steerAngle * 3.35 * speedFactor * turnDir * this.delta;
 
     const prevFloor = this.getFloorHeightAt(this.car.pos.x, this.car.pos.z);
     const fwdX = Math.cos(this.car.heading);
     const fwdZ = Math.sin(this.car.heading);
-    this.car.pos.x += fwdX * this.car.speed * this.delta;
-    this.car.pos.z += fwdZ * this.car.speed * this.delta;
+    this.car.pos.x += (fwdX * this.car.speed + this.car.knockVx) * this.delta;
+    this.car.pos.z += (fwdZ * this.car.speed + this.car.knockVz) * this.delta;
+    this.car.knockVx *= Math.exp(-6.5 * this.delta);
+    this.car.knockVz *= Math.exp(-6.5 * this.delta);
 
+    this.updateRaceAndBumpers();
     this.resolveCollisions();
 
     const nextFloor = this.getFloorHeightAt(this.car.pos.x, this.car.pos.z);
@@ -1811,6 +2954,31 @@ export class CarMuseumGame {
       this.camera.lookAt(this.car.pos.x + fwdX * 4, this.car.pos.y + 1.4, this.car.pos.z + fwdZ * 4);
     }
 
+    if (this.cameraShake > 0.005) {
+      this.camera.position.x += (Math.random() - 0.5) * this.cameraShake;
+      this.camera.position.y += (Math.random() - 0.5) * this.cameraShake * 0.6;
+      this.camera.position.z += (Math.random() - 0.5) * this.cameraShake;
+      this.cameraShake *= Math.exp(-9 * this.delta);
+    }
+
+    // Impact Spark Burst Particles
+    for (let i = this.impactSparks.length - 1; i >= 0; i--) {
+      const s = this.impactSparks[i];
+      s.life -= this.delta;
+      s.vy -= 18 * this.delta;
+      s.mesh.position.x += s.vx * this.delta;
+      s.mesh.position.y = Math.max(0.05, s.mesh.position.y + s.vy * this.delta);
+      s.mesh.position.z += s.vz * this.delta;
+      s.mesh.rotation.x += 10 * this.delta;
+      s.mesh.rotation.y += 10 * this.delta;
+      s.mesh.scale.multiplyScalar(0.95);
+      s.mesh.material.opacity = Math.max(0, s.life * 2);
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        this.impactSparks.splice(i, 1);
+      }
+    }
+
     this.sunLight.position.set(this.car.pos.x + 24, 38, this.car.pos.z + 20);
     this.sunLight.target.position.copy(this.car.pos);
 
@@ -1878,16 +3046,22 @@ export class CarMuseumGame {
       this.orbitRingB.rotation.z = this.elapsed * 0.4;
     }
 
-    const speedRatio = Math.min(1, Math.abs(this.car.speed) / 22);
+    const speedRatio = Math.min(1, Math.abs(this.car.speed) / 48);
+    const targetFov = 42 + speedRatio * 9;
+    if (Math.abs(this.camera.fov - targetFov) > 0.08) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 7 * this.delta);
+      this.camera.updateProjectionMatrix();
+    }
     this.audio.updateEngine(speedRatio, this.car.boosting);
     if (this.callbacks.onSpeedUpdate) {
-      this.callbacks.onSpeedUpdate(Math.round(Math.abs(this.car.speed) * 4.5));
+      this.callbacks.onSpeedUpdate(Math.round(Math.abs(this.car.speed) * 5.2));
     }
 
     // ── Multiplayer Remote Car Interpolation, Wayfinder & Telemetry ──
     this.pushNetworkState(false);
 
     if (this.remoteCar.connected) {
+      if (!this.remoteCar.group.visible) this.remoteCar.group.visible = true;
       if (this.remoteCar.pos.distanceTo(this.remoteCar.targetPos) > 18) {
         this.remoteCar.pos.copy(this.remoteCar.targetPos);
         this.remoteCar.heading = this.remoteCar.targetHeading;

@@ -12,7 +12,8 @@ const LOCAL_STORAGE_KEY = 'bakudi_museum_peers_v2';
 const BC_CHANNEL_NAME = 'bakudi-museum-drive-v2';
 const FIRESTORE_COLLECTION = 'typing_status';
 const CLOUD_DOC_PREFIX = 'museum_car_';
-const STALE_TIMEOUT_MS = 60000;
+const STALE_TIMEOUT_MS = 7500;
+const INITIAL_CLOUD_WINDOW_MS = 180000;
 
 export class MuseumMultiplayer {
   constructor(callbacks = {}) {
@@ -32,6 +33,7 @@ export class MuseumMultiplayer {
     this.heartbeatTimer = null;
     this.pruneTimer = null;
     this.latestLocalState = null;
+    this.lastHandledRaceId = null;
 
     this.cloudUser = null;
     this.unsubCloud = null;
@@ -80,9 +82,11 @@ export class MuseumMultiplayer {
         if (user && !this.cloudDisabled) {
           this.cloudUser = user;
           this.startCloudSync();
+          if (this.callbacks.onCloudStatus) this.callbacks.onCloudStatus({ signedIn: true, email: user.email || '' });
         } else {
           this.cloudUser = null;
           this.stopCloudSync();
+          if (this.callbacks.onCloudStatus) this.callbacks.onCloudStatus({ signedIn: false });
         }
       });
     } catch (_) {}
@@ -167,8 +171,10 @@ export class MuseumMultiplayer {
               return;
             }
             const data = chg.doc.data();
-            if (!data || (now - (data.ts || 0) > STALE_TIMEOUT_MS)) return;
-            this.handleIncoming({ type: 'car_state', id, ...data }, 'cloud');
+            if (!data) return;
+            // Ignore only very old abandoned docs on initial snapshot; always accept live 'modified' heartbeats regardless of clock skew
+            if (chg.type === 'added' && (now - (data.ts || 0) > INITIAL_CLOUD_WINDOW_MS)) return;
+            this.handleIncoming({ type: 'car_state', id, liveWrite: chg.type === 'modified', ...data }, 'cloud');
           });
         },
         (err) => {
@@ -224,7 +230,15 @@ export class MuseumMultiplayer {
       steerAngle: +state.steerAngle.toFixed(3),
       paint: state.paint || 'orange',
       boosting: !!state.boosting,
-      braking: !!state.braking
+      braking: !!state.braking,
+      raceMode: state.raceMode || 'museum',
+      raceId: state.raceId || null,
+      raceStartAt: state.raceStartAt || 0,
+      raceLap: state.raceLap || 1,
+      raceProg: +(state.raceProg || 0).toFixed(4),
+      raceFinishedAt: state.raceFinishedAt || 0,
+      bumperScore: state.bumperScore || 0,
+      bumperHits: state.bumperHits || 0
     };
   }
 
@@ -263,11 +277,57 @@ export class MuseumMultiplayer {
     }
   }
 
+  sendBump({ dx = 0, dz = 0, power = 14 } = {}) {
+    const payload = { id: this.clientId, t: Date.now(), dx: +dx.toFixed(3), dz: +dz.toFixed(3), power: +power.toFixed(2) };
+    if (this.bc) {
+      try {
+        this.bc.postMessage({ type: 'car_bump', ...payload });
+      } catch (_) {}
+    }
+    if (this.cloudUser && !this.cloudDisabled && this.latestLocalState) {
+      setDoc(doc(db, FIRESTORE_COLLECTION, `${CLOUD_DOC_PREFIX}${this.clientId}`), {
+        ...this.buildPayload(this.latestLocalState),
+        bumpAt: payload.t,
+        bumpDx: payload.dx,
+        bumpDz: payload.dz,
+        bumpPower: payload.power,
+        ts: Date.now()
+      }).catch(() => {});
+    }
+  }
+
+  sendRaceSync({ raceId, mode, startAt }) {
+    this.lastHandledRaceId = raceId;
+    const payload = { id: this.clientId, raceId, mode, startAt, t: Date.now() };
+    if (this.bc) {
+      try {
+        this.bc.postMessage({ type: 'race_sync', ...payload });
+      } catch (_) {}
+    }
+    if (this.latestLocalState) {
+      this.latestLocalState.raceId = raceId;
+      this.latestLocalState.raceMode = mode;
+      this.latestLocalState.raceStartAt = startAt;
+      this.broadcastState(this.latestLocalState, true);
+    }
+  }
+
   handleIncoming(msg, source = 'bc') {
     if (!msg || !msg.id || msg.id === this.clientId) return;
 
     if (msg.type === 'car_horn') {
       if (this.callbacks.onPeerHorn) this.callbacks.onPeerHorn(msg);
+      return;
+    }
+    if (msg.type === 'car_bump') {
+      if (this.callbacks.onPeerBump) this.callbacks.onPeerBump(msg);
+      return;
+    }
+    if (msg.type === 'race_sync') {
+      if (msg.raceId && msg.raceId !== this.lastHandledRaceId) {
+        this.lastHandledRaceId = msg.raceId;
+        if (this.callbacks.onPeerRaceSync) this.callbacks.onPeerRaceSync(msg);
+      }
       return;
     }
     if (msg.type === 'car_leave') {
@@ -277,18 +337,22 @@ export class MuseumMultiplayer {
     if (msg.type !== 'car_state') return;
 
     const existing = this.peers.get(msg.id);
-    if (existing && msg.seq <= existing.lastSeq && existing.lastSource === source && (Date.now() - existing.lastSeen) < 2500) {
+    if (existing && msg.seq <= existing.lastSeq && existing.lastSource === source && (Date.now() - existing.lastSeen) < 2200) {
       return;
     }
 
     if (existing && msg.hornAt && msg.hornAt !== existing.hornAt && this.callbacks.onPeerHorn) {
       this.callbacks.onPeerHorn(msg);
     }
+    if (existing && msg.bumpAt && msg.bumpAt !== existing.bumpAt && this.callbacks.onPeerBump) {
+      this.callbacks.onPeerBump({ id: msg.id, dx: msg.bumpDx || 0, dz: msg.bumpDz || 0, power: msg.bumpPower || 12 });
+    }
 
     const isNewPeer = !existing;
+    const nowMs = Date.now();
     const peerData = {
       id: msg.id,
-      joinedAt: msg.joinedAt || Date.now(),
+      joinedAt: msg.joinedAt || nowMs,
       x: msg.x ?? 0,
       y: msg.y ?? 0,
       z: msg.z ?? 0,
@@ -299,17 +363,38 @@ export class MuseumMultiplayer {
       boosting: !!msg.boosting,
       braking: !!msg.braking,
       hornAt: msg.hornAt || (existing?.hornAt || 0),
-      lastSeen: Date.now(),
+      bumpAt: msg.bumpAt || (existing?.bumpAt || 0),
+      raceMode: msg.raceMode || 'museum',
+      raceId: msg.raceId || null,
+      raceStartAt: msg.raceStartAt || 0,
+      raceLap: msg.raceLap || 1,
+      raceProg: msg.raceProg || 0,
+      raceFinishedAt: msg.raceFinishedAt || 0,
+      bumperScore: msg.bumperScore || 0,
+      bumperHits: msg.bumperHits || 0,
+      lastSeen: nowMs,
       lastSeq: msg.seq || 0,
       lastSource: source
     };
     this.peers.set(msg.id, peerData);
 
-    if (!this.activePeerId || !this.peers.has(this.activePeerId)) {
+    // Switch immediately off any silent/ghost peer when a fresher live peer sends heartbeats
+    if (this.activePeerId && this.activePeerId !== msg.id) {
+      const currentActive = this.peers.get(this.activePeerId);
+      const activeSilent = !currentActive || (nowMs - currentActive.lastSeen) > 2800;
+      const newerLive = (msg.liveWrite || source === 'bc') && currentActive && peerData.joinedAt > currentActive.joinedAt;
+      if (activeSilent || newerLive) {
+        this.peers.delete(this.activePeerId);
+        this.activePeerId = msg.id;
+      }
+    }
+
+    const becameActive = !this.activePeerId || !this.peers.has(this.activePeerId);
+    if (becameActive) {
       this.activePeerId = msg.id;
     }
 
-    if (isNewPeer && msg.id === this.activePeerId) {
+    if ((isNewPeer || becameActive) && msg.id === this.activePeerId) {
       const iAmSecondCar = this.joinedAt > peerData.joinedAt ||
         (this.joinedAt === peerData.joinedAt && this.clientId > peerData.id);
       if (this.callbacks.onPeerJoin) {
@@ -317,6 +402,19 @@ export class MuseumMultiplayer {
       }
       if (this.latestLocalState) {
         this.broadcastState(this.latestLocalState, true);
+      }
+    }
+
+    if (peerData.raceId && peerData.raceId !== this.lastHandledRaceId && peerData.raceMode && peerData.raceMode !== 'museum') {
+      const age = Date.now() - (peerData.raceStartAt || 0);
+      if (age < 15000 && this.callbacks.onPeerRaceSync) {
+        this.lastHandledRaceId = peerData.raceId;
+        this.callbacks.onPeerRaceSync({
+          id: peerData.id,
+          raceId: peerData.raceId,
+          mode: peerData.raceMode,
+          startAt: peerData.raceStartAt
+        });
       }
     }
 

@@ -79,7 +79,7 @@
       border-color: #ffffff;
     }
 
-    .wing-pill.active {
+    .wing-pill.active, .mode-pill.active {
       background: linear-gradient(135deg, #ff6d1f, #d12450);
       color: #ffffff;
       box-shadow: 0 4px 16px rgba(255, 109, 31, 0.4);
@@ -170,6 +170,22 @@
       <span class="material-symbols-outlined text-base text-[#ffb870]">speed</span>
       <span id="speed-counter" class="tabular-nums">0 km/h</span>
     </div>
+    <!-- Game Mode Switcher: Free Museum / Race Track / Bumper Race -->
+    <div id="mode-switcher" class="hud-pill p-1 rounded-full flex items-center gap-1 text-xs font-bold">
+      <button type="button" data-mode="museum" class="mode-pill active px-2.5 sm:px-3 py-1 rounded-full transition-all flex items-center gap-1">
+        <span class="material-symbols-outlined text-sm">museum</span>
+        <span class="hidden md:inline">Museum</span>
+      </button>
+      <button type="button" data-mode="race" class="mode-pill px-2.5 sm:px-3 py-1 rounded-full transition-all flex items-center gap-1">
+        <span class="material-symbols-outlined text-sm">sports_score</span>
+        <span>F1 Race</span>
+      </button>
+      <button type="button" data-mode="bumper" class="mode-pill px-2.5 sm:px-3 py-1 rounded-full transition-all flex items-center gap-1">
+        <span class="material-symbols-outlined text-sm">flash_on</span>
+        <span>Bumper Race</span>
+      </button>
+    </div>
+
     <!-- Multiplayer Status & Live Direction Marker -->
     <div id="peer-hud" class="hud-pill px-3 py-1.5 rounded-full flex items-center gap-2 text-xs font-bold transition-all">
       <span id="peer-dot" class="w-2.5 h-2.5 rounded-full bg-[#ffb870]/60"></span>
@@ -180,6 +196,9 @@
       <button id="open-peer-tab-btn" type="button" class="px-2 py-0.5 rounded-full bg-[#ff6d1f]/25 hover:bg-[#ff6d1f]/45 border border-[#ff6d1f]/40 text-[#ffb870] text-[10px] font-bold transition-colors" title="Open a 2nd browser tab to test multiplayer">
         + 2nd Car
       </button>
+      <a id="cloud-signin-link" href="lock.html" class="hidden px-2 py-0.5 rounded-full bg-[#ff366c]/25 hover:bg-[#ff366c]/45 border border-[#ff366c]/45 text-[#ffb7c5] text-[10px] font-bold no-underline transition-colors" title="Sign in so a 2nd phone/device can join">
+        Sign In
+      </a>
     </div>
   </div>
 
@@ -211,6 +230,84 @@
     </button>
   </div>
 
+  <!-- Live Race Track & Bumper Car HUD (Shown in Race / Bumper Modes) -->
+  <div id="race-hud" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-30 hud-pill px-4 py-2 rounded-2xl flex items-center gap-3 sm:gap-5 text-xs font-bold shadow-2xl">
+    <div class="flex items-center gap-1.5">
+      <span class="material-symbols-outlined text-base text-[#ff6d1f]">sports_score</span>
+      <span id="race-lap" class="tabular-nums text-sm">Lap 1/3</span>
+    </div>
+    <div class="h-4 w-px bg-white/15"></div>
+    <div class="flex items-center gap-1">
+      <span class="text-[#ffb870]">Pos</span>
+      <span id="race-rank" class="tabular-nums text-sm text-[#45ff8e]">#1</span>
+    </div>
+    <div class="h-4 w-px bg-white/15"></div>
+    <div class="flex items-center gap-1">
+      <span class="material-symbols-outlined text-base text-[#ffb870]">timer</span>
+      <span id="race-time" class="tabular-nums text-sm">00:00.0</span>
+    </div>
+    <div id="race-gap-wrap" class="hidden items-center gap-1.5 pl-2 border-l border-white/15">
+      <span id="race-gap" class="tabular-nums text-[11px] font-bold text-[#ffb870]">1v1</span>
+    </div>
+    <div id="race-drs-badge" class="hidden px-2 py-0.5 rounded-full bg-[#22c55e]/20 border border-[#22c55e]/60 text-[#4ade80] text-[10px] font-extrabold tracking-wider">DRS</div>
+    <div id="bumper-score-wrap" class="hidden items-center gap-1.5 pl-2 border-l border-white/15 text-[#ff85ab]">
+      <span class="material-symbols-outlined text-base text-[#ff366c]" style="font-variation-settings:'FILL' 1">bolt</span>
+      <span id="bumper-score" class="tabular-nums text-sm">0 pts</span>
+    </div>
+    <button id="race-restart-btn" type="button" class="ml-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] flex items-center gap-1 transition-colors" title="Restart Race">
+      <span class="material-symbols-outlined text-sm">replay</span>
+      <span class="hidden sm:inline">Restart</span>
+    </button>
+  </div>
+
+  <!-- FIA 5-Red-Lights F1 Start Overlay -->
+  <div id="race-countdown" class="hidden fixed inset-0 z-40 pointer-events-none flex items-center justify-center">
+    <div class="px-8 py-5 rounded-3xl hud-pill border-[#ff366c]/50 text-center">
+      <p id="race-countdown-sub" class="text-[11px] uppercase tracking-[0.25em] text-[#ffb870] font-bold mb-3">Formula Bakudi · Grid Ready</p>
+      <div id="f1-lights-row" class="flex items-center justify-center gap-2.5 mb-2">
+        <span class="f1-light w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#33111a] border border-white/15 transition-all"></span>
+        <span class="f1-light w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#33111a] border border-white/15 transition-all"></span>
+        <span class="f1-light w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#33111a] border border-white/15 transition-all"></span>
+        <span class="f1-light w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#33111a] border border-white/15 transition-all"></span>
+        <span class="f1-light w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#33111a] border border-white/15 transition-all"></span>
+      </div>
+      <div id="race-countdown-num" class="text-2xl sm:text-3xl font-black text-white tracking-wider" style="font-family:'Playfair Display', serif;">LIGHTS ON...</div>
+    </div>
+  </div>
+
+  <!-- Race Finish Winner Modal -->
+  <div id="race-finish-modal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="hud-pill rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center border-[#ff6d1f]/45">
+      <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-[#ff6d1f] to-[#d12450] flex items-center justify-center shadow-lg">
+        <span class="material-symbols-outlined text-white text-3xl" style="font-variation-settings:'FILL' 1">emoji_events</span>
+      </div>
+      <p id="finish-mode-label" class="text-[11px] uppercase tracking-[0.2em] text-[#ffb870] font-bold mb-1">Checkered Flag</p>
+      <h2 id="finish-title" class="text-2xl font-bold text-white mb-4" style="font-family:'Playfair Display', serif;">Race Complete!</h2>
+      <div class="grid grid-cols-2 gap-2.5 mb-5 text-left">
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+          <p class="text-[10px] uppercase tracking-wider text-white/60">Total Time</p>
+          <p id="finish-total-time" class="text-base font-bold text-white tabular-nums mt-0.5">00:00.0</p>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+          <p class="text-[10px] uppercase tracking-wider text-white/60">Finish Rank</p>
+          <p id="finish-rank" class="text-base font-bold text-[#45ff8e] tabular-nums mt-0.5">#1</p>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+          <p class="text-[10px] uppercase tracking-wider text-white/60">Best Lap</p>
+          <p id="finish-best-lap" class="text-base font-bold text-[#ffb870] tabular-nums mt-0.5">--:--</p>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-3">
+          <p class="text-[10px] uppercase tracking-wider text-white/60">Bumper Score</p>
+          <p id="finish-bumper-pts" class="text-base font-bold text-[#ff85ab] tabular-nums mt-0.5">0 pts</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <button id="finish-again-btn" type="button" class="flex-1 py-2.5 rounded-full bg-gradient-to-r from-[#ff6d1f] to-[#d12450] text-white text-xs font-bold shadow-lg hover:scale-[1.02] transition-transform">Race Again</button>
+        <button id="finish-museum-btn" type="button" class="flex-1 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-[#f5ebd9] text-xs font-bold transition-colors">Museum Tour</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Second Car Joined Popup Banner -->
   <div id="peer-join-popup"
     class="fixed top-16 left-1/2 -translate-x-1/2 -translate-y-4 z-40 hud-pill rounded-2xl px-5 py-3.5 max-w-md w-[90vw] flex items-center gap-3.5 opacity-0 pointer-events-none transition-all duration-300 border-[#ff366c]/50 shadow-[0_14px_40px_rgba(255,54,108,0.3)]">
@@ -240,6 +337,7 @@
     <button type="button" data-wing="poetry" class="wing-pill px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Poetry Vault</button>
     <button type="button" data-wing="milestones" class="wing-pill px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Milestones</button>
     <button type="button" data-wing="flowers" class="wing-pill px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Flower Court</button>
+    <button type="button" data-wing="track" class="wing-pill px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Race Track</button>
   </nav>
 
   <!-- Desktop Drive Hint -->
@@ -354,6 +452,10 @@
           d.classList.toggle('active', d.dataset.paint === paintKey);
         });
       },
+      onCloudStatus: ({ signedIn }) => {
+        const link = document.getElementById('cloud-signin-link');
+        if (link) link.classList.toggle('hidden', !!signedIn);
+      },
       onPeerJoin: (dist) => {
         showPeerJoinPopup(dist);
       },
@@ -395,6 +497,102 @@
         label.textContent = '1 Driver';
         label.classList.remove('text-[#45ff8e]');
         hidePeerJoinPopup();
+      },
+      onRaceHud: (hud) => {
+        document.querySelectorAll('.mode-pill').forEach((p) => {
+          p.classList.toggle('active', p.dataset.mode === hud.mode);
+        });
+        const raceHud = document.getElementById('race-hud');
+        const countdownEl = document.getElementById('race-countdown');
+        const countdownNum = document.getElementById('race-countdown-num');
+        const countdownSub = document.getElementById('race-countdown-sub');
+        const finishModal = document.getElementById('race-finish-modal');
+        const fmtTime = (sec) => {
+          if (sec === null || sec === undefined) return '--:--';
+          const m = Math.floor(sec / 60);
+          const s = (sec % 60).toFixed(1).padStart(4, '0');
+          return `${String(m).padStart(2, '0')}:${s}`;
+        };
+
+        if (!hud.active || hud.mode === 'museum') {
+          raceHud.classList.add('hidden');
+          countdownEl.classList.add('hidden');
+          finishModal.classList.add('hidden');
+          return;
+        }
+
+        raceHud.classList.remove('hidden');
+        document.getElementById('race-lap').textContent = `Lap ${hud.lap}/${hud.totalLaps}`;
+        document.getElementById('race-rank').textContent = hud.totalRacers > 1 ? `#${hud.rank}/${hud.totalRacers}` : `#${hud.rank}`;
+        document.getElementById('race-time').textContent = fmtTime(hud.elapsedTime);
+
+        const gapWrap = document.getElementById('race-gap-wrap');
+        const gapEl = document.getElementById('race-gap');
+        if (hud.peerConnected && hud.peerGapMeters !== null) {
+          gapWrap.classList.remove('hidden');
+          gapWrap.classList.add('flex');
+          if (hud.peerGapMeters > 2) {
+            gapEl.textContent = `Ahead +${hud.peerGapMeters}m`;
+            gapEl.className = 'tabular-nums text-[11px] font-bold text-[#45ff8e]';
+          } else if (hud.peerGapMeters < -2) {
+            gapEl.textContent = `Partner +${Math.abs(hud.peerGapMeters)}m`;
+            gapEl.className = 'tabular-nums text-[11px] font-bold text-[#ff85ab]';
+          } else {
+            gapEl.textContent = `Neck & Neck!`;
+            gapEl.className = 'tabular-nums text-[11px] font-bold text-[#ffb870]';
+          }
+        } else {
+          gapWrap.classList.add('hidden');
+          gapWrap.classList.remove('flex');
+        }
+
+        const drsBadge = document.getElementById('race-drs-badge');
+        if (drsBadge) {
+          drsBadge.classList.toggle('hidden', !hud.inDrs);
+        }
+
+        const bumperWrap = document.getElementById('bumper-score-wrap');
+        if (hud.mode === 'bumper') {
+          bumperWrap.classList.remove('hidden');
+          bumperWrap.classList.add('flex');
+          document.getElementById('bumper-score').textContent = `${hud.bumperScore} pts · ${hud.bumperHits} Hits`;
+        } else {
+          bumperWrap.classList.add('hidden');
+          bumperWrap.classList.remove('flex');
+        }
+
+        if (hud.countdown > 0) {
+          countdownEl.classList.remove('hidden');
+          const vsText = hud.peerConnected ? '1v1 vs Partner · ' : '';
+          countdownSub.textContent = hud.mode === 'bumper' ? `${vsText}F1 Bumper Grand Prix · H Shockwave` : `${vsText}Formula Bakudi Grand Prix`;
+          const lit = hud.lightsLit || 0;
+          document.querySelectorAll('#f1-lights-row .f1-light').forEach((el, idx) => {
+            if (idx < lit) {
+              el.style.background = '#ff1e38';
+              el.style.boxShadow = '0 0 18px #ff1e38';
+            } else {
+              el.style.background = '#33111a';
+              el.style.boxShadow = 'none';
+            }
+          });
+          countdownNum.textContent = lit >= 5 ? 'HOLD...' : 'LIGHTS ON...';
+        } else {
+          countdownEl.classList.add('hidden');
+        }
+
+        if (hud.finished) {
+          document.getElementById('finish-mode-label').textContent = hud.mode === 'bumper' ? 'Bumper Race Complete' : 'Circuit Race Complete';
+          document.getElementById('finish-title').textContent = hud.rank === 1
+            ? (hud.peerConnected ? 'You Beat Partner! 🏆' : '1st Place Champion!')
+            : (hud.peerConnected ? 'Partner Won — Close Race!' : `Finished #${hud.rank}!`);
+          document.getElementById('finish-total-time').textContent = fmtTime(hud.elapsedTime);
+          document.getElementById('finish-rank').textContent = `#${hud.rank}/${hud.totalRacers}`;
+          document.getElementById('finish-best-lap').textContent = fmtTime(hud.bestLap);
+          document.getElementById('finish-bumper-pts').textContent = `${hud.bumperScore} pts`;
+          finishModal.classList.remove('hidden');
+        } else {
+          finishModal.classList.add('hidden');
+        }
       }
     });
 
@@ -446,12 +644,21 @@
       });
     });
 
+    const modePills = document.querySelectorAll('.mode-pill');
+    const selectMode = (mode) => {
+      modePills.forEach((p) => p.classList.toggle('active', p.dataset.mode === mode));
+      game.setGameMode(mode);
+    };
+    modePills.forEach((btn) => {
+      btn.addEventListener('click', () => selectMode(btn.dataset.mode));
+    });
+    document.getElementById('race-restart-btn').addEventListener('click', () => game.startTrackSession());
+    document.getElementById('finish-again-btn').addEventListener('click', () => game.startTrackSession());
+    document.getElementById('finish-museum-btn').addEventListener('click', () => selectMode('museum'));
+
     document.getElementById('cam-btn').addEventListener('click', () => game.toggleCameraMode());
     document.getElementById('reset-btn').addEventListener('click', () => game.respawnCar());
-    document.getElementById('horn-btn').addEventListener('click', () => {
-      game.audio.playHorn();
-      if (game.multiplayer) game.multiplayer.sendHorn();
-    });
+    document.getElementById('horn-btn').addEventListener('click', () => game.triggerHorn());
     document.getElementById('audio-btn').addEventListener('click', () => {
       const on = game.audio.toggle();
       document.getElementById('audio-icon').textContent = on ? 'volume_up' : 'volume_off';
