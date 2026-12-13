@@ -1,13 +1,14 @@
 // BAKUDI NI STORY — Service Worker
 // Cache-first strategy for offline support
 
-const CACHE_NAME = 'bakudi-v8';
+const CACHE_NAME = 'bakudi-v18';
 
 // Core assets to pre-cache on install
 const PRECACHE_ASSETS = [
   './',
   './lock.html',
   './index.html',
+  './museum.html',
   './chat.html',
   './gallery.html',
   './timeline.html',
@@ -23,7 +24,13 @@ const PRECACHE_ASSETS = [
   './assets/css/transitions.css',
   './assets/js/theme.js',
   './assets/js/nav.js',
+  './assets/js/love-notify.js',
   './assets/js/sounds.js',
+  './assets/js/museum-game.js',
+  './assets/js/museum-multiplayer.js',
+  './assets/car-world/palette.png',
+  './assets/car-world/slabs.png',
+  './assets/car-world/default.glb',
   './assets/js/chat.js',
   './assets/js/webrtc.js',
   './assets/js/watch-together.js',
@@ -69,8 +76,24 @@ self.addEventListener('fetch', (event) => {
   // Skip non-GET requests
   if (event.request.method !== 'GET') return;
 
-  // For same-origin requests: cache-first
+  // For same-origin requests: network-first for HTML/JS (so updates apply immediately), cache-first for static assets
   if (url.origin === self.location.origin) {
+    const isCode = event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('.js');
+    if (isCode) {
+      event.respondWith(
+        fetch(event.request).then((response) => {
+          if (response && response.status === 200) {
+            const responseClone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseClone);
+            });
+          }
+          return response;
+        }).catch(() => caches.match(event.request))
+      );
+      return;
+    }
+
     event.respondWith(
       caches.match(event.request).then((cached) => {
         if (cached) {
@@ -116,4 +139,38 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (_) {
+    data = { body: event.data ? event.data.text() : 'You have a new message!' };
+  }
+  const title = data.title || 'From Rishi ❤️';
+  const options = {
+    body: data.body || 'Open Bakudi Ni Story ❤️',
+    icon: './assets/images/icon-192.png',
+    badge: './assets/images/icon-192.png',
+    vibrate: [200, 100, 200],
+    tag: data.tag || 'bakudi-love-push',
+    renotify: true,
+    data: { url: data.url || './index.html' }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || './index.html';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          if (client.navigate) client.navigate(targetUrl).catch(() => {});
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) return clients.openWindow(targetUrl);
+    })
+  );
 });

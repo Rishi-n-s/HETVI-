@@ -8,6 +8,7 @@
   /* ── Pages manifest ── */
   const pages = [
     { href: 'index.html', icon: 'home', label: 'Prologue', bg: '#ffb7c5', fill: true },
+    { href: 'museum.html', icon: 'directions_car', label: '3D Museum', bg: '#f3cf9a', fill: true },
     { href: 'about.html', icon: 'favorite', label: '1. Beginning', bg: '#ffb7c5', fill: true },
     { href: 'timeline.html', icon: 'hourglass_top', label: '2. Moments', bg: '#baeaff', fill: true },
     { href: 'gallery.html', icon: 'collections', label: '3. Memories', bg: '#ffd9df', fill: true },
@@ -15,6 +16,7 @@
     { href: 'final.html', icon: 'wb_twilight', label: '5. Finale', bg: '#ffb7c5', fill: true },
     { href: 'letters.html', icon: 'mail', label: 'Letters', bg: '#ffd9df', fill: true },
     { href: 'anniversary.html', icon: 'cake', label: '2 Months ❤️', bg: '#ff758c', fill: true },
+    { action: 'love-notify', icon: 'notifications_active', label: 'Send Alert', bg: '#ff9ebb', fill: true },
     { href: 'chat.html', icon: 'chat', label: 'Chat', bg: '#ffb7c5', fill: true },
     { href: 'music.html', icon: 'music_note', label: 'Music', bg: '#9ae1ff', fill: true },
     { href: 'dreams.html', icon: 'star', label: 'Dreams', bg: '#ffd9df', fill: true },
@@ -307,7 +309,7 @@
 
     pages.forEach(p => {
       const a = document.createElement('a');
-      a.href = p.href;
+      a.href = p.href || '#';
       a.className = 'es-app' + (current === p.href ? ' es-current' : '');
       a.setAttribute('title', p.label);
       const fillVal = p.fill ? 1 : 0;
@@ -321,6 +323,12 @@
         <span class="es-app-label">${p.label}</span>
       `;
       a.addEventListener('click', (e) => {
+        if (p.action === 'love-notify') {
+          e.preventDefault();
+          closeNav();
+          if (window.openLoveNotifierModal) window.openLoveNotifierModal();
+          return;
+        }
         if (p.href === current) { e.preventDefault(); closeNav(); }
         else closeNav();
       });
@@ -359,6 +367,14 @@
 
   /* ── Init ── */
   function init() {
+    /* Load live notification sender & receiver globally on navigated pages */
+    if (!document.querySelector('script[src*="love-notify.js"]')) {
+      const s = document.createElement('script');
+      s.type = 'module';
+      s.src = 'assets/js/love-notify.js';
+      document.head.appendChild(s);
+    }
+
     /* Remove any old launchpad/trigger from a previous load */
     document.getElementById('es-launchpad')?.remove();
     document.getElementById('es-nav-trigger')?.remove();

@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Car Museum · Bakudi Ni Story</title>
+  <link rel="icon" type="image/png" href="assets/images/icon-192.png" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            primary: '#ff6d1f',
+            rose: '#d12450',
+            gold: '#ffb870'
+          }
+        }
+      }
+    };
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Quicksand:wght@500;600;700&family=Noto+Sans+Gujarati:wght@500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1a112b;
+      font-family: 'Quicksand', sans-serif;
+      color: #f5ebd9;
+      touch-action: none;
+      user-select: none;
+    }
+
+    #museum-canvas-wrap {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    .hud-pill {
+      background: rgba(25, 17, 42, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 184, 112, 0.25);
+      color: #f5ebd9;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    .paint-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      cursor: pointer;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .paint-dot:hover, .paint-dot.active {
+      transform: scale(1.18);
+      border-color: #ffffff;
+    }
+
+    .wing-pill.active {
+      background: linear-gradient(135deg, #ff6d1f, #d12450);
+      color: #ffffff;
+      box-shadow: 0 4px 16px rgba(255, 109, 31, 0.4);
+    }
+
+    #exhibit-drawer {
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    }
+    #exhibit-drawer.closed {
+      transform: translateX(120%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #museum-curtain {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: radial-gradient(circle at 50% 35%, #2f1848 0%, #110b1c 78%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+    #museum-curtain.hidden-curtain {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    #joystick-zone {
+      position: fixed;
+      bottom: 84px;
+      left: 20px;
+      width: 112px;
+      height: 112px;
+      border-radius: 999px;
+      background: rgba(25, 17, 42, 0.65);
+      border: 1.5px solid rgba(255, 184, 112, 0.35);
+      backdrop-filter: blur(8px);
+      z-index: 40;
+      touch-action: none;
+    }
+    #joystick-knob {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      left: 34px;
+      top: 34px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #ff6d1f, #d12450);
+      box-shadow: 0 4px 16px rgba(255, 109, 31, 0.45);
+      pointer-events: none;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Loading Curtain -->
+  <div id="museum-curtain">
+    <div class="hud-pill rounded-3xl p-8 max-w-sm w-[90%] text-center">
+      <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-[#ff6d1f]/20 border border-[#ffb870]/40 flex items-center justify-center">
+        <span class="material-symbols-outlined text-[#ff6d1f] text-3xl animate-bounce" style="font-variation-settings:'FILL' 1">directions_car</span>
+      </div>
+      <p class="text-[11px] uppercase tracking-[0.2em] text-[#ffb870] font-bold mb-1">Folio Car · Bakudi Ni Story</p>
+      <h1 class="text-2xl font-bold text-[#f5ebd9] mb-2" style="font-family:'Playfair Display', serif;">The Love Museum</h1>
+      <p id="curtain-status" class="text-xs text-[#f5ebd9]/65 mb-4">Spawning car &amp; open twilight exhibits...</p>
+      <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+        <div id="curtain-bar" class="h-full w-2/3 bg-gradient-to-r from-[#ff6d1f] to-[#d12450] transition-all duration-300"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3D Canvas -->
+  <div id="museum-canvas-wrap"></div>
+
+  <!-- Top Left Bar -->
+  <div class="fixed top-4 left-4 z-30 flex flex-wrap items-center gap-2">
+    <a href="index.html" class="hud-pill px-3.5 py-2 rounded-full flex items-center gap-1.5 text-xs font-bold no-underline hover:scale-105 transition-transform">
+      <span class="material-symbols-outlined text-base text-[#ff6d1f]">arrow_back</span>
+      <span class="hidden sm:inline">Exit</span>
+    </a>
+    <div class="hud-pill px-3.5 py-2 rounded-full flex items-center gap-1.5 text-xs font-bold">
+      <span class="material-symbols-outlined text-base text-[#d12450]" style="font-variation-settings:'FILL' 1">favorite</span>
+      <span id="hearts-counter" class="tabular-nums">0 / 12</span>
+    </div>
+    <div class="hud-pill px-3.5 py-2 rounded-full hidden sm:flex items-center gap-1.5 text-xs font-bold">
+      <span class="material-symbols-outlined text-base text-[#ffb870]">speed</span>
+      <span id="speed-counter" class="tabular-nums">0 km/h</span>
+    </div>
+    <!-- Multiplayer Status & Live Direction Marker -->
+    <div id="peer-hud" class="hud-pill px-3 py-1.5 rounded-full flex items-center gap-2 text-xs font-bold transition-all">
+      <span id="peer-dot" class="w-2.5 h-2.5 rounded-full bg-[#ffb870]/60"></span>
+      <span id="peer-arrow-wrap" class="hidden w-5 h-5 rounded-full bg-[#ff366c]/25 border border-[#ff366c]/50 items-center justify-center">
+        <span id="peer-arrow" class="material-symbols-outlined text-sm text-[#ff366c]" style="transform: rotate(0deg);">arrow_forward</span>
+      </span>
+      <span id="peer-label" class="tabular-nums">1 Driver</span>
+      <button id="open-peer-tab-btn" type="button" class="px-2 py-0.5 rounded-full bg-[#ff6d1f]/25 hover:bg-[#ff6d1f]/45 border border-[#ff6d1f]/40 text-[#ffb870] text-[10px] font-bold transition-colors" title="Open a 2nd browser tab to test multiplayer">
+        + 2nd Car
+      </button>
+    </div>
+  </div>
+
+  <!-- Top Right Bar (Single Folio Car Paint + Camera + Reset + Horn + Audio) -->
+  <div class="fixed top-4 right-4 z-30 flex flex-wrap items-center justify-end gap-2">
+    <div class="hud-pill px-2.5 py-1.5 rounded-full hidden sm:flex items-center gap-1.5" title="Car Paint">
+      <button type="button" data-paint="orange" class="paint-dot active" style="background:#ff6d1f" aria-label="Orange paint"></button>
+      <button type="button" data-paint="rose" class="paint-dot" style="background:#d12450" aria-label="Rose paint"></button>
+      <button type="button" data-paint="gold" class="paint-dot" style="background:#dfb16b" aria-label="Gold paint"></button>
+      <button type="button" data-paint="white" class="paint-dot" style="background:#f7f4f0" aria-label="White paint"></button>
+      <button type="button" data-paint="obsidian" class="paint-dot" style="background:#2b2429" aria-label="Obsidian paint"></button>
+    </div>
+
+    <button id="cam-btn" type="button" class="hud-pill px-3 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 hover:scale-105 transition-transform" title="Switch Camera (C)">
+      <span class="material-symbols-outlined text-base text-[#ffb870]">videocam</span>
+      <span id="cam-label" class="hidden sm:inline">Isometric</span>
+    </button>
+
+    <button id="reset-btn" type="button" class="hud-pill w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 transition-transform" title="Reset Car (R)">
+      <span class="material-symbols-outlined text-base text-[#f5ebd9]">restart_alt</span>
+    </button>
+
+    <button id="horn-btn" type="button" class="hud-pill w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 transition-transform" title="Horn (H)">
+      <span class="material-symbols-outlined text-base text-[#ff6d1f]">campaign</span>
+    </button>
+
+    <button id="audio-btn" type="button" class="hud-pill w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 transition-transform" title="Engine Audio">
+      <span class="material-symbols-outlined text-base text-[#ffb870]" id="audio-icon">volume_off</span>
+    </button>
+  </div>
+
+  <!-- Second Car Joined Popup Banner -->
+  <div id="peer-join-popup"
+    class="fixed top-16 left-1/2 -translate-x-1/2 -translate-y-4 z-40 hud-pill rounded-2xl px-5 py-3.5 max-w-md w-[90vw] flex items-center gap-3.5 opacity-0 pointer-events-none transition-all duration-300 border-[#ff366c]/50 shadow-[0_14px_40px_rgba(255,54,108,0.3)]">
+    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-[#ff366c] to-[#ff6d1f] flex items-center justify-center shrink-0 shadow-lg">
+      <span id="popup-arrow" class="material-symbols-outlined text-white text-xl" style="font-variation-settings:'FILL' 1">near_me</span>
+    </div>
+    <div class="flex-1 min-w-0">
+      <p class="text-xs sm:text-sm font-bold text-[#ffffff] leading-snug">Someone's waiting for you on the other side!</p>
+      <p id="peer-join-sub" class="text-[11px] text-[#ffb870] font-semibold mt-0.5">Follow the glowing arrow to find the other car</p>
+    </div>
+    <button id="peer-popup-close" type="button" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-[#f5ebd9] flex items-center justify-center shrink-0" aria-label="Dismiss">
+      <span class="material-symbols-outlined text-sm">close</span>
+    </button>
+  </div>
+
+  <!-- Drive-Up Nearby Exhibit Prompt -->
+  <button id="nearby-prompt" type="button"
+    class="fixed top-20 left-1/2 -translate-x-1/2 z-30 bg-gradient-to-r from-[#ff6d1f] to-[#d12450] text-white px-5 py-2.5 rounded-full shadow-xl font-bold text-xs sm:text-sm flex items-center gap-2 opacity-0 pointer-events-none transition-all duration-200 hover:scale-105 active:scale-95">
+    <span class="material-symbols-outlined text-base">visibility</span>
+    <span id="nearby-prompt-text">Inspect Exhibit (E)</span>
+  </button>
+
+  <!-- Museum Zone Quick-Teleport Dock -->
+  <nav aria-label="Museum zones" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 hud-pill px-2 py-1.5 rounded-full flex items-center gap-1 max-w-[95vw] overflow-x-auto">
+    <button type="button" data-wing="rotunda" class="wing-pill active px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Central Plaza</button>
+    <button type="button" data-wing="memory" class="wing-pill px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Memory Hall</button>
+    <button type="button" data-wing="poetry" class="wing-pill px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Poetry Vault</button>
+    <button type="button" data-wing="milestones" class="wing-pill px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Milestones</button>
+    <button type="button" data-wing="flowers" class="wing-pill px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all">Flower Court</button>
+  </nav>
+
+  <!-- Desktop Drive Hint -->
+  <div class="hidden md:flex fixed bottom-16 left-1/2 -translate-x-1/2 z-20 hud-pill px-4 py-1 rounded-full text-[11px] font-semibold text-[#f5ebd9]/80 pointer-events-none">
+    WASD / Arrows: Drive · Shift: Boost · Space: Brake · E / Click: Inspect · C: Camera · H: Horn · R: Reset
+  </div>
+
+  <!-- Mobile Joystick & Pedals -->
+  <div id="joystick-zone" class="md:hidden" aria-label="Drive joystick">
+    <div id="joystick-knob"></div>
+  </div>
+  <div class="md:hidden fixed bottom-20 right-5 z-40 flex flex-col gap-2.5">
+    <button id="mobile-boost-btn" type="button" class="hud-pill w-14 h-14 rounded-full flex flex-col items-center justify-center text-[10px] font-bold text-[#ff6d1f] active:scale-90">
+      <span class="material-symbols-outlined text-xl">bolt</span>
+      <span>BOOST</span>
+    </button>
+    <button id="mobile-brake-btn" type="button" class="hud-pill w-14 h-14 rounded-full flex flex-col items-center justify-center text-[10px] font-bold text-[#f5ebd9] active:scale-90">
+      <span class="material-symbols-outlined text-xl">stop_circle</span>
+      <span>BRAKE</span>
+    </button>
+  </div>
+
+  <!-- Exhibit Inspector Drawer -->
+  <aside id="exhibit-drawer" class="closed fixed z-50 right-4 top-16 bottom-20 w-[360px] max-w-[calc(100vw-2rem)] md:top-20 md:bottom-20 flex flex-col">
+    <div class="hud-pill rounded-3xl h-full p-5 sm:p-6 flex flex-col overflow-y-auto">
+      <div class="flex items-center justify-between gap-2 mb-4">
+        <span id="ex-wing" class="px-3 py-1 rounded-full bg-[#ff6d1f]/20 border border-[#ffb870]/35 text-[#ffb870] text-[10px] font-bold uppercase tracking-wider">Zone</span>
+        <button id="ex-close" type="button" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-[#f5ebd9] flex items-center justify-center" aria-label="Close">
+          <span class="material-symbols-outlined text-base">close</span>
+        </button>
+      </div>
+
+      <div id="ex-media-wrap" class="hidden mb-4 rounded-2xl overflow-hidden border border-[#ffb870]/25 bg-[#130d20] aspect-[4/5] max-h-60 flex items-center justify-center">
+        <img id="ex-image" src="" alt="" class="w-full h-full object-contain" />
+      </div>
+
+      <p id="ex-subtitle" class="text-xs text-[#ffb870] font-bold uppercase tracking-widest mb-1"></p>
+      <h2 id="ex-title" class="text-2xl font-bold text-[#f5ebd9] mb-3 leading-snug" style="font-family:'Playfair Display', serif;"></h2>
+      <p id="ex-body" class="text-sm text-[#f5ebd9]/85 leading-relaxed flex-1"></p>
+
+      <div class="mt-5 pt-4 border-t border-[#ffb870]/15 flex items-center justify-between gap-2">
+        <button id="ex-prev" type="button" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-[#f5ebd9] text-xs font-bold flex items-center gap-1 active:scale-95">
+          <span class="material-symbols-outlined text-sm">chevron_left</span>
+          <span>Prev</span>
+        </button>
+        <span id="ex-counter" class="text-[11px] text-[#f5ebd9]/60 font-bold tabular-nums">1 / 1</span>
+        <button id="ex-next" type="button" class="px-3.5 py-2 rounded-full bg-gradient-to-r from-[#ff6d1f] to-[#d12450] text-white text-xs font-bold flex items-center gap-1 active:scale-95">
+          <span>Next</span>
+          <span class="material-symbols-outlined text-sm">chevron_right</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <script src="assets/js/letters-data.js"></script>
+  <script type="module">
+    import { CarMuseumGame } from './assets/js/museum-game.js';
+
+    const curtain = document.getElementById('museum-curtain');
+    const curtainBar = document.getElementById('curtain-bar');
+    const curtainStatus = document.getElementById('curtain-status');
+    const nearbyPrompt = document.getElementById('nearby-prompt');
+    const nearbyPromptText = document.getElementById('nearby-prompt-text');
+    const drawer = document.getElementById('exhibit-drawer');
+
+    const game = new CarMuseumGame({
+      onReady: (exhibits, heartCount) => {
+        curtainBar.style.width = '100%';
+        curtainStatus.textContent = `${exhibits.length} exhibits & ${heartCount} hearts ready — Drive on!`;
+        setTimeout(() => curtain.classList.add('hidden-curtain'), 420);
+      },
+      onSpeedUpdate: (kmh) => {
+        const el = document.getElementById('speed-counter');
+        if (el) el.textContent = `${kmh} km/h`;
+      },
+      onHeartCollect: (count, total) => {
+        document.getElementById('hearts-counter').textContent = `${count} / ${total}`;
+      },
+      onNearbyExhibit: (ex) => {
+        if (ex) {
+          nearbyPromptText.textContent = `Inspect: ${ex.title} (Press E)`;
+          nearbyPrompt.classList.remove('opacity-0', 'pointer-events-none');
+        } else {
+          nearbyPrompt.classList.add('opacity-0', 'pointer-events-none');
+        }
+      },
+      onOpenExhibit: (ex, idx, total) => {
+        document.getElementById('ex-wing').textContent = `${ex.wing} · ${ex.type}`;
+        document.getElementById('ex-subtitle').textContent = ex.subtitle || '';
+        document.getElementById('ex-title').textContent = ex.title;
+        document.getElementById('ex-body').textContent = ex.body || '';
+        document.getElementById('ex-counter').textContent = `${idx + 1} / ${total}`;
+        const mediaWrap = document.getElementById('ex-media-wrap');
+        const img = document.getElementById('ex-image');
+        if (ex.image) {
+          img.src = ex.image;
+          img.alt = ex.title;
+          mediaWrap.classList.remove('hidden');
+        } else {
+          mediaWrap.classList.add('hidden');
+        }
+        drawer.classList.remove('closed');
+      },
+      onCloseExhibit: () => {
+        drawer.classList.add('closed');
+      },
+      onCameraMode: (mode) => {
+        document.getElementById('cam-label').textContent = mode === 'isometric' ? 'Isometric' : 'Chase';
+      },
+      onLocalPaintAuto: (paintKey) => {
+        document.querySelectorAll('.paint-dot').forEach((d) => {
+          d.classList.toggle('active', d.dataset.paint === paintKey);
+        });
+      },
+      onPeerJoin: (dist) => {
+        showPeerJoinPopup(dist);
+      },
+      onPeerUpdate: ({ distance, isNear, screenAngleDeg }) => {
+        const dot = document.getElementById('peer-dot');
+        const arrowWrap = document.getElementById('peer-arrow-wrap');
+        const arrow = document.getElementById('peer-arrow');
+        const label = document.getElementById('peer-label');
+        const popupArrow = document.getElementById('popup-arrow');
+        const popupSub = document.getElementById('peer-join-sub');
+
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-[#45ff8e] animate-pulse';
+        arrowWrap.classList.remove('hidden');
+        arrowWrap.classList.add('flex');
+        const addBtn = document.getElementById('open-peer-tab-btn');
+        if (addBtn) addBtn.classList.add('hidden');
+        arrow.style.transform = `rotate(${screenAngleDeg.toFixed(1)}deg)`;
+        if (popupArrow) popupArrow.style.transform = `rotate(${(screenAngleDeg + 45).toFixed(1)}deg)`;
+
+        if (isNear) {
+          label.textContent = 'Together! ♥';
+          label.classList.add('text-[#45ff8e]');
+          hidePeerJoinPopup();
+        } else {
+          label.textContent = `Other Car · ${distance}m`;
+          label.classList.remove('text-[#45ff8e]');
+          if (popupSub) popupSub.textContent = `${distance}m away — follow the glowing arrow!`;
+        }
+      },
+      onPeerLeave: () => {
+        const dot = document.getElementById('peer-dot');
+        const arrowWrap = document.getElementById('peer-arrow-wrap');
+        const label = document.getElementById('peer-label');
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-[#ffb870]/60';
+        arrowWrap.classList.add('hidden');
+        arrowWrap.classList.remove('flex');
+        const addBtn = document.getElementById('open-peer-tab-btn');
+        if (addBtn) addBtn.classList.remove('hidden');
+        label.textContent = '1 Driver';
+        label.classList.remove('text-[#45ff8e]');
+        hidePeerJoinPopup();
+      }
+    });
+
+    const peerPopup = document.getElementById('peer-join-popup');
+    let peerPopupTimer = null;
+    function showPeerJoinPopup(dist) {
+      const sub = document.getElementById('peer-join-sub');
+      if (sub) sub.textContent = `${dist}m away — follow the glowing arrow!`;
+      peerPopup.classList.remove('opacity-0', 'pointer-events-none', '-translate-y-4');
+      clearTimeout(peerPopupTimer);
+      peerPopupTimer = setTimeout(hidePeerJoinPopup, 8500);
+    }
+    function hidePeerJoinPopup() {
+      peerPopup.classList.add('opacity-0', 'pointer-events-none', '-translate-y-4');
+    }
+    document.getElementById('peer-popup-close').addEventListener('click', hidePeerJoinPopup);
+    document.getElementById('open-peer-tab-btn').addEventListener('click', () => {
+      window.open(window.location.href, '_blank');
+    });
+
+    if (window.location.protocol === 'file:') {
+      curtainStatus.textContent = 'Open via a local HTTP server (e.g. npx serve .) to load 3D models.';
+    } else {
+      game.init(document.getElementById('museum-canvas-wrap')).catch((err) => {
+        console.error('Car museum load failed:', err);
+        curtainStatus.textContent = `Load error: ${err?.message || err}`;
+      });
+    }
+
+    nearbyPrompt.addEventListener('click', () => {
+      if (game.nearbyExhibit) game.openExhibit(game.nearbyExhibit);
+    });
+
+    const wingPills = document.querySelectorAll('.wing-pill');
+    wingPills.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        wingPills.forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        game.teleportToWing(btn.dataset.wing);
+      });
+    });
+
+    const paintDots = document.querySelectorAll('.paint-dot');
+    paintDots.forEach((dot) => {
+      dot.addEventListener('click', () => {
+        paintDots.forEach((d) => d.classList.remove('active'));
+        dot.classList.add('active');
+        game.setCarPaint(dot.dataset.paint);
+      });
+    });
+
+    document.getElementById('cam-btn').addEventListener('click', () => game.toggleCameraMode());
+    document.getElementById('reset-btn').addEventListener('click', () => game.respawnCar());
+    document.getElementById('horn-btn').addEventListener('click', () => {
+      game.audio.playHorn();
+      if (game.multiplayer) game.multiplayer.sendHorn();
+    });
+    document.getElementById('audio-btn').addEventListener('click', () => {
+      const on = game.audio.toggle();
+      document.getElementById('audio-icon').textContent = on ? 'volume_up' : 'volume_off';
+    });
+
+    document.getElementById('ex-close').addEventListener('click', () => game.closeExhibit());
+    document.getElementById('ex-prev').addEventListener('click', () => game.stepExhibit(-1));
+    document.getElementById('ex-next').addEventListener('click', () => game.stepExhibit(1));
+
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+    if (joyZone && joyKnob) {
+      let active = false;
+      const maxR = 34;
+      const update = (cx, cy) => {
+        const rect = joyZone.getBoundingClientRect();
+        let dx = cx - (rect.left + rect.width / 2);
+        let dy = cy - (rect.top + rect.height / 2);
+        const d = Math.hypot(dx, dy);
+        if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+        joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        game.setJoystick(dx / maxR, dy / maxR);
+      };
+      joyZone.addEventListener('pointerdown', (e) => {
+        e.stopPropagation(); active = true;
+        joyZone.setPointerCapture(e.pointerId);
+        update(e.clientX, e.clientY);
+      });
+      joyZone.addEventListener('pointermove', (e) => {
+        if (!active) return; e.stopPropagation();
+        update(e.clientX, e.clientY);
+      });
+      const reset = () => {
+        active = false; joyKnob.style.transform = 'translate(0,0)';
+        game.setJoystick(0, 0);
+      };
+      joyZone.addEventListener('pointerup', reset);
+      joyZone.addEventListener('pointercancel', reset);
+    }
+
+    const boostBtn = document.getElementById('mobile-boost-btn');
+    const brakeBtn = document.getElementById('mobile-brake-btn');
+    if (boostBtn) {
+      boostBtn.addEventListener('pointerdown', () => { game.touchBoost = true; });
+      boostBtn.addEventListener('pointerup', () => { game.touchBoost = false; });
+      boostBtn.addEventListener('pointercancel', () => { game.touchBoost = false; });
+    }
+    if (brakeBtn) {
+      brakeBtn.addEventListener('pointerdown', () => { game.touchBrake = true; });
+      brakeBtn.addEventListener('pointerup', () => { game.touchBrake = false; });
+      brakeBtn.addEventListener('pointercancel', () => { game.touchBrake = false; });
+    }
+  </script>
+</body>
+
+</html>

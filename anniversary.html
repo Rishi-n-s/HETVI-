@@ -1382,10 +1382,15 @@
       </div>
 
       <!-- Main Action Buttons -->
-      <div class="flex flex-col sm:flex-row items-center gap-3">
-        <button id="trigger-native-notif-btn" class="primary-glow-btn w-full sm:w-auto justify-center" onclick="sendAnniversaryNotification()">
-          <span class="material-symbols-outlined" style="font-size: 20px;">send</span>
-          <span>Send Anniversary Notification to Device</span>
+      <div class="flex flex-col sm:flex-row flex-wrap items-center gap-3">
+        <button id="open-custom-notify-btn" class="primary-glow-btn w-full sm:w-auto justify-center" onclick="window.openLoveNotifierModal && window.openLoveNotifierModal()">
+          <span class="material-symbols-outlined" style="font-size: 20px;">notifications_active</span>
+          <span>Send Message to Her Phone 🔔</span>
+        </button>
+
+        <button id="trigger-native-notif-btn" class="secondary-glass-btn w-full sm:w-auto justify-center" onclick="sendAnniversaryNotification()">
+          <span class="material-symbols-outlined" style="font-size: 18px;">send</span>
+          <span>Test Alert on This Device</span>
         </button>
 
         <button class="secondary-glass-btn w-full sm:w-auto justify-center" onclick="triggerInAppBanner('Happy 2 Month Anniversary, Bakudi! ❤️ Two months of pure joy with Rishi.')">
@@ -1926,8 +1931,11 @@
         body = "Hetvi, being your fiancé is the greatest honor of my life. Happy 2 months, my forever!";
       }
 
-      // Show in-app banner immediately
+      // Show in-app banner & also send remotely to Hetvi's phone via free push
       triggerInAppBanner(`${title}: ${body}`);
+      if (window.sendLovePhoneNotification) {
+        window.sendLovePhoneNotification({ title, body, url: 'anniversary.html' }).catch(() => {});
+      }
 
       // If browser push permitted, also deliver natively
       if ('Notification' in window && Notification.permission === 'granted') {

@@ -1,0 +1,5 @@
+node_modules/
+.vapid-keys.json
+.partner-sub.json
+.env
+.env.*
