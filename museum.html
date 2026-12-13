@@ -308,6 +308,26 @@
     </div>
   </div>
 
+  <!-- 5th Anniversary First Car Meeting Celebration Card -->
+  <div id="anniversary-meet-banner" class="hidden fixed inset-x-0 top-16 sm:top-20 z-50 px-4 flex justify-center pointer-events-none">
+    <div class="pointer-events-auto hud-pill rounded-3xl p-5 sm:p-6 max-w-md w-full text-center border-[#ff758c]/55 shadow-[0_24px_60px_rgba(209,36,80,0.45)] animate-bounce-once">
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ff366c]/20 border border-[#ff758c]/40 text-[#ffb7c5] text-[10.5px] font-bold uppercase tracking-[0.18em] mb-2">
+        <span class="material-symbols-outlined text-sm text-[#ff758c]" style="font-variation-settings:'FILL' 1">local_florist</span>
+        <span>Cars Reunited · 5th Anniversary</span>
+        <span class="material-symbols-outlined text-sm text-[#ff758c]" style="font-variation-settings:'FILL' 1">favorite</span>
+      </div>
+      <h2 class="text-xl sm:text-2xl font-bold text-white mb-1" style="font-family:'Playfair Display', serif;">Happy 5th Anniversary, Bakudi! ❤️</h2>
+      <p class="text-xs sm:text-sm text-[#f5ebd9]/85 leading-relaxed mb-4">Our cars finally met inside our museum — celebrating under every flower from our garden.</p>
+      <div class="flex items-center justify-center gap-2">
+        <button id="anniv-more-flowers-btn" type="button" class="px-4 py-2 rounded-full bg-gradient-to-r from-[#ff6d1f] to-[#d12450] text-white text-xs font-bold flex items-center gap-1.5 hover:scale-105 transition-transform">
+          <span class="material-symbols-outlined text-sm" style="font-variation-settings:'FILL' 1">celebration</span>
+          <span>Drop More Flowers</span>
+        </button>
+        <button id="anniv-close-btn" type="button" class="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-[#f5ebd9] text-xs font-bold transition-colors">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Second Car Joined Popup Banner -->
   <div id="peer-join-popup"
     class="fixed top-16 left-1/2 -translate-x-1/2 -translate-y-4 z-40 hud-pill rounded-2xl px-5 py-3.5 max-w-md w-[90vw] flex items-center gap-3.5 opacity-0 pointer-events-none transition-all duration-300 border-[#ff366c]/50 shadow-[0_14px_40px_rgba(255,54,108,0.3)]">
@@ -455,6 +475,14 @@
       onCloudStatus: ({ signedIn }) => {
         const link = document.getElementById('cloud-signin-link');
         if (link) link.classList.toggle('hidden', !!signedIn);
+      },
+      onAnniversaryMeet: ({ dropMore }) => {
+        const banner = document.getElementById('anniversary-meet-banner');
+        const moreBtn = document.getElementById('anniv-more-flowers-btn');
+        const closeBtn = document.getElementById('anniv-close-btn');
+        if (banner) banner.classList.remove('hidden');
+        if (moreBtn) moreBtn.onclick = () => { if (dropMore) dropMore(); };
+        if (closeBtn) closeBtn.onclick = () => { banner.classList.add('hidden'); };
       },
       onPeerJoin: (dist) => {
         showPeerJoinPopup(dist);

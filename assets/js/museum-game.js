@@ -394,6 +394,8 @@ export class CarMuseumGame {
     this.multiplayer = null;
     this.hasMovedSinceJoin = false;
     this.didPlayReunionChime = false;
+    this.didCelebrateFirstMeet = false;
+    this.flowerMaterials = [];
 
     this.wings = {
       rotunda: { label: 'Central Plaza', x: 0, z: 11, heading: -Math.PI / 2 },
@@ -590,6 +592,21 @@ export class CarMuseumGame {
       roughness: 0.54,
       metalness: 0.1
     });
+
+    // Preload real flower images from assets/flower/ for celebration & courtyard drops
+    const flowerFiles = [
+      'rose.webp', 'peony.webp', 'tulip.webp', 'lily.webp', 'sunflower.webp',
+      'orchid.webp', 'daisy.webp', 'anemone.webp', 'ranunculus.webp', 'zinnia.webp'
+    ];
+    const loadedFlowers = await Promise.all(flowerFiles.map((f) => loadTex(`assets/flower/${f}`, false, false)));
+    this.flowerMaterials = loadedFlowers
+      .filter(Boolean)
+      .map((tex) => new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        alphaTest: 0.08,
+        side: THREE.DoubleSide
+      }));
   }
 
   applyPaletteRecursive(root) {
@@ -1680,13 +1697,13 @@ export class CarMuseumGame {
     const px = peer.x ?? 0;
     const pz = peer.z ?? 11;
     const heading = peer.heading ?? -Math.PI / 2;
-    // Place joining car 5.5m beside/diagonal from partner so BOTH cars are immediately visible on screen
+    // Place joining car 8.2m beside partner so both are visible on screen & meet just ahead to trigger celebration!
     const sideAngle = heading + Math.PI * 0.5;
-    let sx = px + Math.cos(sideAngle) * 5.2;
-    let sz = pz + Math.sin(sideAngle) * 5.2;
-    if (Math.hypot(sx, sz) < 4.5) {
-      sx = px - Math.cos(sideAngle) * 5.2;
-      sz = pz - Math.sin(sideAngle) * 5.2;
+    let sx = px + Math.cos(sideAngle) * 8.2;
+    let sz = pz + Math.sin(sideAngle) * 8.2;
+    if (Math.hypot(sx, sz) < 5.0) {
+      sx = px - Math.cos(sideAngle) * 8.2;
+      sz = pz - Math.sin(sideAngle) * 8.2;
     }
 
     this.car.pos.set(sx, 0, sz);
@@ -1799,24 +1816,25 @@ export class CarMuseumGame {
     const trimMat = new THREE.MeshStandardMaterial({ color: '#ffb870', roughness: 0.35, metalness: 0.35 });
     const darkMat = new THREE.MeshStandardMaterial({ color: '#1b142b', roughness: 0.62 });
 
-    /* ── 1. East Promenade: Memory Portrait Hall (12 Freestanding Folio Billboards) ── */
+    /* ── 1. East Promenade: Memory Portrait Hall (12 Couple Portraits from te p/) ── */
     const curatedPhotos = [
-      { src: 'assets/images/memories/hero.jpg', title: 'Where Our Eyes First Met', date: 'Frame · I', caption: 'Every detail of this moment still feels vivid and warm.' },
-      { src: 'assets/images/memories/about.jpg', title: 'A Quiet Forever', date: 'Frame · II', caption: 'No noise, no rush—just your smile and the feeling of home.' },
-      { src: 'assets/images/memories/photo01.jpg', title: 'Golden Afternoon', date: 'Memory · 01', caption: 'Sunlight catching the warmth in your eyes.' },
-      { src: 'assets/images/memories/photo02.jpg', title: 'Unscripted Laughter', date: 'Memory · 02', caption: 'The moments between poses are always my favorite.' },
-      { src: 'assets/images/memories/photo03.jpg', title: 'Side by Side', date: 'Memory · 03', caption: 'Walking together makes every street feel cinematic.' },
-      { src: 'assets/images/memories/photo04.jpg', title: 'Soft Echoes', date: 'Memory · 04', caption: 'A photograph that sounds like laughter whenever I look at it.' },
-      { src: 'assets/images/memories/photo05.jpg', title: 'Pure Grace', date: 'Memory · 05', caption: 'My favorite work of art in any room.' },
-      { src: 'assets/images/memories/photo06.jpg', title: 'Held in Time', date: 'Memory · 06', caption: 'If I could freeze one afternoon, it would look just like this.' },
-      { src: 'assets/images/memories/photo07.jpg', title: 'Summer Glow', date: 'Memory · 07', caption: 'Warmth that stays long after the day ends.' },
-      { src: 'assets/images/memories/photo08.jpg', title: 'Just Us', date: 'Memory · 08', caption: 'Everything feels lighter when you are right beside me.' },
-      { src: 'assets/images/memories/photo09.jpg', title: 'Timeless Frame', date: 'Memory · 09', caption: 'Captured forever in our drive-through museum.' },
-      { src: 'assets/images/memories/photo10.jpg', title: 'Sweetest Chapter', date: 'Memory · 10', caption: 'Two souls, one rhythm, infinite stories ahead.' }
+      { src: 'assets/images/te p/2a4c1929-b784-43a1-b319-f0ab6c8f38ff.png', title: 'Closest To Home', date: 'Couple · 01', caption: 'Your head on my shoulder is still my favorite place in the world.' },
+      { src: 'assets/images/te p/IMG_20260630_080033_380.jpg', title: 'A Soft Kiss', date: 'Couple · 02', caption: 'Every kiss feels like time slows down just for us.' },
+      { src: 'assets/images/te p/IMG-20260323-WA0001.jpg', title: 'Under the Palms', date: 'Couple · 03', caption: 'Warm night breeze, your hand in mine, zero rush anywhere.' },
+      { src: 'assets/images/te p/IMG-20260323-WA0008.jpg', title: 'Blue Hour Together', date: 'Couple · 04', caption: 'Even after sunset, your smile lights up the whole frame.' },
+      { src: 'assets/images/te p/IMG-20260323-WA0009.jpg', title: 'Evening Smiles', date: 'Couple · 05', caption: 'Standing beside you makes every ordinary evening unforgettable.' },
+      { src: 'assets/images/te p/ChatGPT Image Sep 17, 2026, 06_43_24 PM.png', title: 'Odoo Mirror Selfie', date: 'Couple · 06', caption: 'Side by side through every event, every memory, and every dream.' },
+      { src: 'assets/images/te p/IMG_20260912_141633.jpg', title: 'That Look Between Us', date: 'Couple · 07', caption: 'When I look at you like that, you already know what I am thinking.' },
+      { src: 'assets/images/te p/IMG_20260912_141635.jpg', title: 'Unscripted Laughter', date: 'Couple · 08', caption: 'Mid-conversation smiles are always prettier than any posed photo.' },
+      { src: 'assets/images/te p/IMG_20260912_141636.jpg', title: 'Reaching For You', date: 'Couple · 09', caption: 'Even in a crowded hall, my hands still look for yours first.' },
+      { src: 'assets/images/te p/IMG_20260912_141637.jpg', title: 'Hand In Hand', date: 'Couple · 10', caption: 'Holding your hand right there made the whole room disappear.' },
+      { src: 'assets/images/te p/IMG_20260912_141640.jpg', title: 'Walking Together', date: 'Couple · 11', caption: 'Two souls walking the same road with the happiest smiles.' },
+      { src: 'assets/images/te p/Snapchat-280197370.jpg', title: 'My Safe Place', date: 'Couple · 12', caption: 'Calm, cozy, and endlessly yours—always my forever partner.' }
     ];
 
     const half = Math.ceil(curatedPhotos.length / 2);
     curatedPhotos.forEach((item, idx) => {
+      const encodedSrc = encodeURI(item.src);
       const isNorth = idx < half;
       const slot = isNorth ? idx : idx - half;
       const x = 21 + slot * 7.0;
@@ -1843,16 +1861,29 @@ export class CarMuseumGame {
       frame.position.set(0, 2.7, 0.18);
       group.add(frame);
 
-      const artMat = new THREE.MeshStandardMaterial({ color: '#1d142b', roughness: 0.42 });
-      texLoader.load(item.src, (t) => {
-        t.colorSpace = THREE.SRGBColorSpace;
-        artMat.map = t;
-        artMat.color.set('#ffffff');
-        artMat.needsUpdate = true;
-      });
-      const artMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.75, 3.45), artMat);
+      const artMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.75, 3.45), new THREE.MeshStandardMaterial({ color: '#1d142b', roughness: 0.42 }));
       artMesh.position.set(0, 2.7, 0.27);
       group.add(artMesh);
+
+      texLoader.load(encodedSrc, (t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        artMesh.material.map = t;
+        artMesh.material.color.set('#ffffff');
+        artMesh.material.needsUpdate = true;
+
+        const w = t.image?.naturalWidth || t.image?.width || 3;
+        const h = t.image?.naturalHeight || t.image?.height || 4;
+        const aspect = w / h;
+        const maxW = 2.85;
+        const maxH = 3.5;
+        let fitW = maxW;
+        let fitH = fitW / aspect;
+        if (fitH > maxH) {
+          fitH = maxH;
+          fitW = fitH * aspect;
+        }
+        artMesh.scale.set(fitW / 2.75, fitH / 3.45, 1);
+      });
 
       this.scene.add(group);
       this.colliders.push({ x, z, r: 1.85 });
@@ -1862,11 +1893,11 @@ export class CarMuseumGame {
       const exhibit = {
         id: `photo-${idx}`,
         wing: 'Memory Hall',
-        type: 'Photograph',
+        type: 'Couple Photo',
         title: item.title,
         subtitle: item.date,
         body: item.caption,
-        image: item.src,
+        image: encodedSrc,
         padPos: new THREE.Vector3(x, 0, padZ)
       };
       this.addInteractivePad(exhibit, [artMesh, frame]);
@@ -2086,24 +2117,36 @@ export class CarMuseumGame {
     });
   }
 
-  spawnBlossomShower(cx, cz) {
+  spawnBlossomShower(cx, cz, count = 64, spread = 11) {
     this.audio.playChime(659.25);
-    const geo = new THREE.PlaneGeometry(0.4, 0.4);
+    const hasTextures = this.flowerMaterials && this.flowerMaterials.length > 0;
+    const geo = new THREE.PlaneGeometry(hasTextures ? 0.98 : 0.42, hasTextures ? 0.98 : 0.42);
     const colors = [0xff6d1f, 0xff4777, 0xffb7c5, 0xffcf8b];
-    for (let i = 0; i < 60; i++) {
-      const m = new THREE.Mesh(
-        geo,
-        new THREE.MeshBasicMaterial({ color: colors[i % colors.length], side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+    for (let i = 0; i < count; i++) {
+      const mat = hasTextures
+        ? this.flowerMaterials[i % this.flowerMaterials.length].clone()
+        : new THREE.MeshBasicMaterial({ color: colors[i % colors.length], side: THREE.DoubleSide, transparent: true, opacity: 0.94 });
+      mat.transparent = true;
+      mat.opacity = 0.96;
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(
+        cx + (Math.random() - 0.5) * spread,
+        5.5 + Math.random() * 5.0,
+        cz + (Math.random() - 0.5) * spread
       );
-      m.position.set(cx + (Math.random() - 0.5) * 9, 4.5 + Math.random() * 3, cz + (Math.random() - 0.5) * 9);
-      m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+      m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      const scale = 0.72 + Math.random() * 0.65;
+      m.scale.setScalar(scale);
       this.scene.add(m);
       this.activeBlossoms.push({
         mesh: m,
-        vy: -(0.03 + Math.random() * 0.03),
-        vx: (Math.random() - 0.5) * 0.04,
-        rot: (Math.random() - 0.5) * 0.08,
-        life: 5.5
+        vy: -(0.025 + Math.random() * 0.03),
+        vx: (Math.random() - 0.5) * 0.045,
+        vz: (Math.random() - 0.5) * 0.045,
+        rot: (Math.random() - 0.5) * 0.07,
+        rotY: (Math.random() - 0.5) * 0.08,
+        swayPhase: Math.random() * Math.PI * 2,
+        life: 8.5
       });
     }
   }
@@ -3022,10 +3065,17 @@ export class CarMuseumGame {
     for (let i = this.activeBlossoms.length - 1; i >= 0; i--) {
       const b = this.activeBlossoms[i];
       b.life -= this.delta;
-      b.mesh.position.y += b.vy;
-      b.mesh.position.x += b.vx;
-      b.mesh.rotation.x += b.rot;
-      if (b.mesh.position.y < 0.08 || b.life <= 0) {
+      if (b.mesh.position.y > 0.14) {
+        b.mesh.position.y += b.vy;
+        b.mesh.position.x += b.vx + Math.sin(this.elapsed * 2.4 + (b.swayPhase || 0)) * 0.015;
+        b.mesh.position.z += (b.vz || 0) + Math.cos(this.elapsed * 2.1 + (b.swayPhase || 0)) * 0.015;
+        b.mesh.rotation.x += b.rot;
+        b.mesh.rotation.y += (b.rotY || b.rot);
+      } else {
+        b.mesh.position.y = 0.12;
+        b.mesh.material.opacity = Math.max(0, Math.min(0.96, b.life * 0.5));
+      }
+      if (b.life <= 0) {
         this.scene.remove(b.mesh);
         this.activeBlossoms.splice(i, 1);
       }
@@ -3116,11 +3166,30 @@ export class CarMuseumGame {
         }
       }
 
-      if (dist <= 5.5 && !this.didPlayReunionChime) {
+      if (dist <= 6.2 && !this.didPlayReunionChime) {
         this.didPlayReunionChime = true;
         this.audio.playChime(987.77);
       } else if (dist > 9) {
         this.didPlayReunionChime = false;
+      }
+
+      // First-time meeting celebration: 5th Anniversary + drop ALL flower images from assets/flower/
+      if (!this.didCelebrateFirstMeet && dist <= 6.4 && this.elapsed > 0.55) {
+        this.didCelebrateFirstMeet = true;
+        const mx = (this.car.pos.x + this.remoteCar.pos.x) * 0.5;
+        const mz = (this.car.pos.z + this.remoteCar.pos.z) * 0.5;
+        this.spawnBlossomShower(mx, mz, 95, 16);
+        this.spawnImpactSparks(mx, 0.5, mz, '#ff758c', 26);
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+          setTimeout(() => this.audio.playChime(freq), idx * 120);
+        });
+        if (this.callbacks.onAnniversaryMeet) {
+          this.callbacks.onAnniversaryMeet({
+            x: mx,
+            z: mz,
+            dropMore: () => this.spawnBlossomShower(this.car.pos.x, this.car.pos.z, 75, 14)
+          });
+        }
       }
 
       // Compute exact screen-space direction angle for HUD arrow
