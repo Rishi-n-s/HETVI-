@@ -129,11 +129,12 @@ export async function subscribeThisDeviceToPush(askPermission = false) {
   }
 
   const subJson = sub.toJSON();
-  if (currentUser && subJson?.endpoint) {
-    const subDocId = getMySubDocId(currentUser);
+  const activeUser = currentUser || auth.currentUser;
+  if (activeUser && subJson?.endpoint) {
+    const subDocId = getMySubDocId(activeUser);
     await setDoc(doc(db, 'typing_status', subDocId), {
       subscription: subJson,
-      email: currentUser.email || '',
+      email: activeUser.email || '',
       updatedAt: Date.now()
     });
   }
@@ -285,7 +286,8 @@ export async function sendLovePhoneNotification({
   }
 
   const pingId = `p-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const senderName = isHetviUser(currentUser) ? 'Hetvi' : 'Rishi';
+  const activeUser = currentUser || auth.currentUser;
+  const senderName = isHetviUser(activeUser) ? 'Hetvi' : 'Rishi';
   const payload = {
     pingId,
     title: cleanTitle,
@@ -300,7 +302,7 @@ export async function sendLovePhoneNotification({
   let webPushOk = false;
   let webPushDetail = '';
 
-  if (currentUser) {
+  if (activeUser) {
     try {
       await setDoc(doc(db, 'typing_status', 'love_notification'), payload);
       firestoreOk = true;
@@ -309,7 +311,7 @@ export async function sendLovePhoneNotification({
     // Fetch latest partner subscription if not yet cached
     if (!partnerPushSub) {
       try {
-        const snap = await getDoc(doc(db, 'typing_status', getPartnerSubDocId(currentUser)));
+        const snap = await getDoc(doc(db, 'typing_status', getPartnerSubDocId(activeUser)));
         if (snap.exists()) partnerPushSub = snap.data()?.subscription || null;
       } catch (_) {}
     }
@@ -399,6 +401,7 @@ function ensureModalBuilt() {
 
       <div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <button id="ln-enable-browser-btn" type="button" style="padding:7px 12px;border-radius:10px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.18);color:#ffd6df;font-size:11px;font-weight:700;cursor:pointer;">Allow Alerts on This Phone</button>
+        <button id="ln-test-self-btn" type="button" style="padding:7px 12px;border-radius:10px;background:rgba(134,239,172,0.16);border:1px solid rgba(134,239,172,0.35);color:#bbf7d0;font-size:11px;font-weight:700;cursor:pointer;">Test This Phone 🔔</button>
         <button id="ln-copy-sub-btn" type="button" style="padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:rgba(255,255,255,0.75);font-size:11px;font-weight:600;cursor:pointer;">Copy Partner Sub JSON</button>
       </div>
     </div>
@@ -431,6 +434,39 @@ function ensureModalBuilt() {
       }
     } catch (err) {
       status.textContent = err?.message || 'Could not enable push on this browser.';
+    }
+  });
+
+  document.getElementById('ln-test-self-btn').addEventListener('click', async () => {
+    const status = document.getElementById('ln-status');
+    const title = (document.getElementById('ln-title-input').value || 'From Rishi ❤️').trim();
+    const body = (document.getElementById('ln-body-input').value || 'Test notification working! 🔔❤️').trim();
+    status.textContent = 'Testing Web Push on this device...';
+    try {
+      const subRes = await subscribeThisDeviceToPush(true);
+      if (!subRes.subscription) {
+        await triggerLocalDeviceNotification({ title, body, url: chosenUrl, tag: `love-test-${Date.now()}` });
+        status.textContent = subRes.reason || 'Triggered local browser alert (no PushManager on this browser).';
+        return;
+      }
+      const res = await fetch('/api/send-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subscription: subRes.subscription,
+          title,
+          body,
+          url: chosenUrl.startsWith('./') ? chosenUrl : `./${chosenUrl}`
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        status.textContent = 'Self-test Web Push sent to this phone! 🔔 Check your notifications.';
+      } else {
+        status.textContent = `Push test failed: ${data.error || `HTTP ${res.status}`}`;
+      }
+    } catch (err) {
+      status.textContent = err?.message || 'Self-test failed.';
     }
   });
 

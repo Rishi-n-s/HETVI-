@@ -1,6 +1,9 @@
 /* nav.js — BAKUDI NI STORY · macOS-style Launchpad Navigation
    Self-contained: injects a FIXED floating button that works on every page */
 (function () {
+  const BASE_JS_URL = document.currentScript
+    ? new URL('.', document.currentScript.src).href
+    : new URL('assets/js/', window.location.href).href;
 
   /* ── Detect current page ── */
   const current = location.pathname.split('/').pop() || 'index.html';
@@ -326,7 +329,18 @@
         if (p.action === 'love-notify') {
           e.preventDefault();
           closeNav();
-          if (window.openLoveNotifierModal) window.openLoveNotifierModal();
+          if (window.openLoveNotifierModal) {
+            window.openLoveNotifierModal();
+          } else {
+            import(new URL('love-notify.js', BASE_JS_URL).href)
+              .then((mod) => {
+                if (mod && mod.openLoveNotifierModal) mod.openLoveNotifierModal();
+                else if (window.openLoveNotifierModal) window.openLoveNotifierModal();
+              })
+              .catch((err) => {
+                alert('Could not open Send Alert: ' + (err?.message || err));
+              });
+          }
           return;
         }
         if (p.href === current) { e.preventDefault(); closeNav(); }
@@ -371,7 +385,7 @@
     if (!document.querySelector('script[src*="love-notify.js"]')) {
       const s = document.createElement('script');
       s.type = 'module';
-      s.src = 'assets/js/love-notify.js';
+      s.src = new URL('love-notify.js', BASE_JS_URL).href;
       document.head.appendChild(s);
     }
 
